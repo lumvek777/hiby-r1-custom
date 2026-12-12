@@ -48,7 +48,7 @@
 
 static lv_obj_t *screen, *cassette, *reel_l, *reel_r, *badge, *tape_label;
 static lv_obj_t *title, *artist, *elapsed, *total, *seek, *play_icon;
-static lv_obj_t *prev, *next, *mode, *mode_icon, *more, *more_icon;
+static lv_obj_t *prev, *next, *mode, *mode_icon, *more, *more_icon, *fav, *fav_icon;
 static lv_obj_t *live_dot, *live_label;
 static lv_obj_t *lyrics_view, *lyrics_body, *lyrics_note;
 static lv_obj_t *tape_dots;
@@ -936,6 +936,7 @@ static void refresh(void) {
 	}
 
 	player_aux_refresh(mode, mode_icon, more, more_icon);
+	player_aux_fav_refresh(fav, fav_icon);
 
 	// A radio has no next or previous track to skip to, only the station.
 	lv_obj_t *skips[] = {prev, next};
@@ -1054,6 +1055,10 @@ void tape_init(gui_config_t *cfg) {
 	lv_obj_t *back = button(screen, cfg->screen_width - cfg->padding - 56, cfg->top_bar_height + cfg->padding, 56, 56, ZERO_BLACK);
 	glyph(back, &icon_chevron_left, 256);
 	lv_obj_add_event_cb(back, back_btn_cb, LV_EVENT_CLICKED, NULL);
+
+	fav = button(screen, cfg->screen_width - cfg->padding - 108, top + 4, 48, 48, ZERO_BLACK);
+	fav_icon = glyph(fav, &icon_star, 192);
+	lv_obj_add_event_cb(fav, player_aux_fav_event, LV_EVENT_CLICKED, fav_icon);
 
     tape_dots = lv_obj_create(screen);
     lv_obj_remove_style_all(tape_dots);
@@ -1242,6 +1247,7 @@ void tape_init(gui_config_t *cfg) {
 		lv_obj_add_event_cb(target, lyrics_swipe_cb, LV_EVENT_PRESS_LOST, from_lyrics);
 	}
 
+	lv_obj_move_foreground(fav);
 	lv_obj_move_foreground(back);
 	tape_layout(cfg);
 

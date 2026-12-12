@@ -4559,34 +4559,51 @@ void player_aux_mode_event(lv_event_t *e) {
 void player_aux_more_event(lv_event_t *e) {
  if (!switcher_back_drag_active()) more_btn_event_cb(e);
 }
-void player_aux_refresh(lv_obj_t *mode_button,lv_obj_t *mode_icon,
-                        lv_obj_t *more_button,lv_obj_t *more_icon) {
- bool spoken=audiobook_mode || podcast_mode;
- lv_obj_t *source=spoken ? speed_btn_obj : repeat_btn_obj;
- lv_obj_t *source_icon=spoken ? speed_btn_icon : repeat_btn_icon;
- lv_obj_set_hidden(mode_button,!source || lv_obj_is_hidden(source));
- lv_obj_set_hidden(more_button,!more_btn_obj || lv_obj_is_hidden(more_btn_obj));
- if(source) {
-  if(lv_obj_has_state(source,LV_STATE_DISABLED))lv_obj_add_state(mode_button,LV_STATE_DISABLED);
-  else lv_obj_remove_state(mode_button,LV_STATE_DISABLED);
- }
- if(more_btn_obj) {
-  if(lv_obj_has_state(more_btn_obj,LV_STATE_DISABLED))lv_obj_add_state(more_button,LV_STATE_DISABLED);
-  else lv_obj_remove_state(more_button,LV_STATE_DISABLED);
- }
- lv_obj_t *destinations[]={mode_icon,more_icon};
- lv_obj_t *sources[]={source_icon,more_btn_icon};
- for(size_t i=0;i<2;i++) {
-  if(!sources[i])continue;
-  const void *image=lv_image_get_src(sources[i]);
-  if(lv_image_get_src(destinations[i])!=image)lv_image_set_src(destinations[i],image);
-  lv_color_t color=lv_obj_get_style_image_recolor(sources[i],0);
-  if(!lv_color_eq(lv_obj_get_style_image_recolor(destinations[i],0),color))
-   lv_obj_set_style_image_recolor(destinations[i],color,0);
-  lv_opa_t opacity=lv_obj_get_style_image_recolor_opa(sources[i],0);
-  if(lv_obj_get_style_image_recolor_opa(destinations[i],0)!=opacity)
-   lv_obj_set_style_image_recolor_opa(destinations[i],opacity,0);
- }
+static void player_aux_copy_control(lv_obj_t *button, lv_obj_t *icon,
+									lv_obj_t *source, lv_obj_t *source_icon) {
+	lv_obj_set_hidden(button, !source || lv_obj_is_hidden(source));
+	if (source) {
+		if (lv_obj_has_state(source, LV_STATE_DISABLED)) {
+			lv_obj_add_state(button, LV_STATE_DISABLED);
+		} else {
+			lv_obj_remove_state(button, LV_STATE_DISABLED);
+		}
+	}
+	if (!source_icon) {
+		return;
+	}
+	const void *image = lv_image_get_src(source_icon);
+	if (lv_image_get_src(icon) != image) {
+		lv_image_set_src(icon, image);
+	}
+	lv_color_t color = lv_obj_get_style_image_recolor(source_icon, 0);
+	if (!lv_color_eq(lv_obj_get_style_image_recolor(icon, 0), color)) {
+		lv_obj_set_style_image_recolor(icon, color, 0);
+	}
+	lv_opa_t opacity = lv_obj_get_style_image_recolor_opa(source_icon, 0);
+	if (lv_obj_get_style_image_recolor_opa(icon, 0) != opacity) {
+		lv_obj_set_style_image_recolor_opa(icon, opacity, 0);
+	}
+}
+
+void player_aux_refresh(lv_obj_t *mode_button, lv_obj_t *mode_icon,
+						lv_obj_t *more_button, lv_obj_t *more_icon) {
+	bool spoken = audiobook_mode || podcast_mode;
+	player_aux_copy_control(mode_button, mode_icon, spoken ? speed_btn_obj : repeat_btn_obj,
+							spoken ? speed_btn_icon : repeat_btn_icon);
+	player_aux_copy_control(more_button, more_icon, more_btn_obj, more_btn_icon);
+}
+
+void player_aux_fav_refresh(lv_obj_t *button, lv_obj_t *icon) {
+	player_aux_copy_control(button, icon, fav_btn_obj, fav_btn_icon);
+}
+
+void player_aux_fav_event(lv_event_t *e) {
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	fav_btn_event_cb(e);
+	player_aux_fav_refresh(lv_event_get_current_target(e), lv_event_get_user_data(e));
 }
 
 static void progress_slider_event_cb(lv_event_t *e) {

@@ -25,7 +25,7 @@
 #define FLOW_PITCH 80
 static lv_obj_t *cover_frame,*cover_image,*cover_placeholder;
 static lv_obj_t *screen,*title,*artist,*elapsed,*total,*seek,*play_icon;
-static lv_obj_t *prev,*next,*mode,*mode_icon,*more,*more_icon;
+static lv_obj_t *prev,*next,*mode,*mode_icon,*more,*more_icon,*fav,*fav_icon;
 static lv_obj_t *viewport,*body,*empty,*queue_caption;
 static lv_timer_t *timer;
 static int count=-1,current=-1;
@@ -200,6 +200,7 @@ static void refresh(void) {
  const lv_image_dsc_t *mark=state.live && state.status==AUDIO_STATUS_PLAYING?&icon_stop:state.status==AUDIO_STATUS_PLAYING?&icon_pause:&icon_play;
  if(lv_image_get_src(play_icon)!=mark)lv_image_set_src(play_icon,mark);
  player_aux_refresh(mode,mode_icon,more,more_icon);
+ player_aux_fav_refresh(fav,fav_icon);
  bool loaded=state.current_file[0] || state.live;
  lv_obj_t *buttons[]={prev,next};
  for(size_t i=0;i<2;i++){if(loaded && !state.live)lv_obj_remove_state(buttons[i],LV_STATE_DISABLED);else lv_obj_add_state(buttons[i],LV_STATE_DISABLED);}
@@ -276,6 +277,9 @@ void flow_init(gui_config_t *cfg) {
  int top=cfg->top_bar_height+cfg->padding,w=cfg->screen_width-48;
  lv_obj_t *back=button(screen,cfg->screen_width-cfg->padding-56,cfg->top_bar_height+cfg->padding,56,56,ZERO_BLACK);
  glyph(back,&icon_chevron_left,256);lv_obj_add_event_cb(back,back_btn_cb,LV_EVENT_CLICKED,NULL);
+ fav=button(screen,cfg->screen_width-cfg->padding-52,top+56,48,48,ZERO_BLACK);
+ fav_icon=glyph(fav,&icon_star,192);
+ lv_obj_add_event_cb(fav,player_aux_fav_event,LV_EVENT_CLICKED,fav_icon);
  cover_frame=lv_obj_create(screen);lv_obj_remove_style_all(cover_frame);
  lv_obj_set_pos(cover_frame,24,top+8);lv_obj_set_size(cover_frame,96,96);
  theme_zero_style(cover_frame,LV_STYLE_BG_COLOR,ZERO_SURFACE,0);
@@ -284,7 +288,7 @@ void flow_init(gui_config_t *cfg) {
  cover_placeholder=zero_art(cover_frame,ZERO_ICON_MUSIC_BASE+1,48,48);lv_obj_center(cover_placeholder);
  cover_image=lv_image_create(cover_frame);lv_obj_set_hidden(cover_image,true);
  title=text(screen,tr("player_no_track_loaded"),136,top+4,w-184,&font_ui_36_bold,ZERO_WHITE);lv_obj_set_height(title,76);lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
- artist=text(screen,"",136,top+82,w-112,&font_ui_22,ZERO_GREY);lv_obj_set_height(artist,32);lv_label_set_long_mode(artist,LV_LABEL_LONG_DOT);
+ artist=text(screen,"",136,top+82,w-184,&font_ui_22,ZERO_GREY);lv_obj_set_height(artist,32);lv_label_set_long_mode(artist,LV_LABEL_LONG_DOT);
  elapsed=text(screen,"0:00",24,top+112,288,&font_ui_64_bold,ZERO_WHITE);
  total=text(screen,"0:00",cfg->screen_width-170,top+144,146,&font_ui_24,ZERO_GREY);lv_obj_set_style_text_align(total,LV_TEXT_ALIGN_RIGHT,0);
  seek=lv_slider_create(screen);lv_obj_set_pos(seek,24,top+196);lv_obj_set_size(seek,w,4);lv_slider_set_range(seek,0,1000);

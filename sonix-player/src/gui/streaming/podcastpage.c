@@ -34,6 +34,7 @@
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastdl.h"
+#include "src/system/streaming/podcastrss.h"
 #include "src/system/streaming/podcaststate.h"
 #include "src/system/streaming/podcastsubs.h"
 #include "src/system/streaming/streamturn.h"
@@ -1748,6 +1749,13 @@ static void run_feed_job(const job_t *job) {
 		queued_count = 0;
 		feed_answer_full = false;
 	} else {
+		// Remember an opened RSS show for downloads and playback history after reboot.
+		if (want == PODCAST_EPISODES_STEP && podcastrss_is_id(job->id)) {
+			char url[PODCAST_FEED_URL_MAX];
+			if (podcastrss_url_for(job->id, url, sizeof(url))) {
+				podcastsubs_keep_address(job->id, url);
+			}
+		}
 		int raw = podcast_last_raw_count();
 		queued_count = n;
 		queued_complete = want >= PODCAST_MAX_HELD || raw < want;
@@ -2492,14 +2500,14 @@ static void paint_pill(lv_obj_t *btn, bool on) {
 }
 
 // The corner buttons' visibility has a single owner, because two owners of one
-// flag means whichever runs last wins. The magnifier needs the keys, a network
-// and a home view (one of the pills). The gear needs none of that and stays up
+// flag means whichever runs last wins. The magnifier needs a network and a
+// home view (one of the pills). The gear also stays up
 // over the notices too: the podcast settings apply to the episodes on the card
 // as well. From the edge: gear, magnifier.
 static void refresh_corner_buttons(void) {
 	bool home_view = list_kind == JOB_FOLLOWED || list_kind == JOB_TRENDING || list_kind == JOB_CARD ||
 					 list_kind == JOB_NONE;
-	bool online = podcast_configured() && network_up();
+	bool online = network_up();
 	bool search = online && home_view;
 	bool local = home_view || !online;
 	if (list_title && g_cfg) {
@@ -2537,7 +2545,7 @@ static void refresh_pills(void) {
 
 static void offline_banner_cb(lv_event_t *e) {
 	(void)e;
-	if (podcast_configured() && !network_up()) {
+	if (!network_up()) {
 		switch_screen(wifisettings_screen);
 	}
 }
@@ -3005,15 +3013,14 @@ static void refresh_offline(void) {
 		return;
 	}
 	if (offline) {
-		lv_label_set_text(offline_label,
-						  tr(podcast_configured() ? "podcast_offline_no_wifi" : "podcast_offline_no_keys"));
+		lv_label_set_text(offline_label, tr("podcast_offline_no_wifi"));
 		lv_obj_set_hidden(offline_banner, false);
 		tabbar_set_enabled(&section_tabs, TAB_FOLLOWED, false);
 		tabbar_set_enabled(&section_tabs, TAB_TRENDING, false);
 	} else {
 		lv_obj_set_hidden(offline_banner, true);
 		tabbar_set_enabled(&section_tabs, TAB_FOLLOWED, true);
-		tabbar_set_enabled(&section_tabs, TAB_TRENDING, true);
+		tabbar_set_enabled(&section_tabs, TAB_TRENDING, podcast_configured());
 	}
 	refresh_pills();
 }
@@ -3445,15 +3452,9 @@ static bool refresh_notes(void) {
 		return false;
 	}
 
-	// Recorded before anything can return: the watcher below compares against
-	// it, and leaving it behind on the path where the keys are missing would
-	// have it find a difference on every tick.
+	// The watcher below uses the previous state to detect network changes.
 	note_network_up = network_up();
-
-	// Without the keys or the network the catalogue is out of reach, but the
-	// podcasts on the card are not: the page stays, on those, with a line
-	// saying what is missing.
-	offline = !podcast_configured() || !note_network_up;
+	offline = !note_network_up;
 	refresh_corner_buttons();
 
 	// Without a card there is nothing at all: even an episode streamed from the
@@ -3917,7 +3918,7 @@ static void backfill_start(void) {
 }
 
 bool podcastpage_open_feed(long long feed_id, const char *title) {
-	if (feed_id <= 0 || !podcast_configured()) {
+	if (!podcast_feed_available(feed_id)) {
 		return false;
 	}
 	// Arriving from the player's "Show podcast", only the id and the name are

@@ -112,12 +112,16 @@ void player_key_prev(void);
 void player_screen_prev(void);
 void player_screen_next(void);
 
-// Auxiliary controls shared by Sport and the existing player views. Events
+// Auxiliary controls shared with the standalone playback views. Events
 // keep the caller as their anchor, so menus open on that same screen.
 void player_aux_mode_event(lv_event_t *e);
 void player_aux_more_event(lv_event_t *e);
 void player_aux_refresh(lv_obj_t *mode_button, lv_obj_t *mode_icon,
                         lv_obj_t *more_button, lv_obj_t *more_icon);
+
+void player_aux_fav_refresh(lv_obj_t *button, lv_obj_t *icon);
+// The event user data is the standalone favourite button's image.
+void player_aux_fav_event(lv_event_t *e);
 
 // The feed of the episode being played, for the control centre's star button.
 // Returns true and fills id/feed when a podcast is playing.

@@ -35,6 +35,7 @@
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastdl.h"
+#include "src/system/streaming/podcastrss.h"
 #include "src/system/streaming/podcastsubs.h"
 
 #define CARD_MAX_EPISODES 400
@@ -1077,7 +1078,7 @@ static void refresh_hero(page_t *p) {
 		lv_obj_set_hidden(p->hero_author, !open_feed.author[0]);
 	} else {
 		refresh_counts_card(p);
-		bool online = open_show.feed_id > 0 && podcast_configured();
+		bool online = podcast_feed_available(open_show.feed_id);
 		lv_obj_set_hidden(p->online_row, !online);
 	}
 	lv_obj_set_hidden(p->resume_btn, !p->has_resume);
@@ -1773,6 +1774,7 @@ void podcastcard_open_feed(const podcast_feed_t *feed) {
 	if (!feed || feed->id <= 0) {
 		return;
 	}
+	podcastrss_remember(feed->id, feed->url);
 	page_t *p = &feed_page;
 	if (feed->id != open_feed.id || (!feed_loaded && !feed_loading)) {
 		bool same = feed->id == open_feed.id;

@@ -19,7 +19,7 @@
 static lv_obj_t *screen, *title, *artist, *time_label, *total_label;
 static lv_obj_t *progress, *play_icon, *prev_btn, *next_btn;
 static lv_timer_t *timer;
-static lv_obj_t *mode_button, *mode_icon, *more_button, *more_icon;
+static lv_obj_t *mode_button, *mode_icon, *more_button, *more_icon, *fav, *fav_icon;
 #define PROGRESS_DOTS 48
 #define PROGRESS_SIZE 136
 #define PROGRESS_RADIUS 66
@@ -50,6 +50,7 @@ static void clock_text(char *out,size_t cap,double secs) {
 static void refresh(void) {
  if(!screen || lv_screen_active()!=screen || !power_screen_is_on()) return;
  player_aux_refresh(mode_button,mode_icon,more_button,more_icon);
+ player_aux_fav_refresh(fav,fav_icon);
  device_state_t state;
  device_state_get(&state);
  lv_obj_set_style_text_font(time_label,state.live?&font_ui_36_bold:&font_ui_64_bold,0);
@@ -137,6 +138,10 @@ void sport_init(gui_config_t *cfg) {
  glyph(back,&icon_chevron_left);
  lv_obj_add_event_cb(back,back_btn_cb,LV_EVENT_CLICKED,NULL);
  int top=cfg->top_bar_height+cfg->padding, w=cfg->screen_width-2*ZERO_MARGIN;
+ fav=button(cfg->screen_width-cfg->padding-52,top+56,48,48,ZERO_BLACK);
+ fav_icon=glyph(fav,&icon_star);
+ lv_image_set_scale(fav_icon,192);
+ lv_obj_add_event_cb(fav,player_aux_fav_event,LV_EVENT_CLICKED,fav_icon);
  title=text(screen,tr("player_no_track_loaded"),24,top+12,w-72,&font_ui_36_bold,ZERO_WHITE);
  lv_obj_set_height(title,84); lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
  artist=text(screen,"",24,top+104,w,&font_ui_24,ZERO_GREY);

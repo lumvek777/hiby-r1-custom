@@ -67,9 +67,11 @@ typedef struct {
 	int duration_secs;				 // 0 when unknown
 } podcast_episode_t;
 
-// Whether a key pair is present. Without one the section disables itself and
-// says so.
+// Whether the Podcast Index key pair is present.
 bool podcast_configured(void);
+
+// Public RSS feed IDs can be opened without Podcast Index credentials.
+bool podcast_feed_available(long long feed_id);
 
 // Why the last call failed, already translated for display.
 const char *podcast_last_error(void);
@@ -80,7 +82,8 @@ const char *podcast_last_error(void);
 // worthwhile.
 int podcast_last_raw_count(void);
 
-// Searches podcasts by name. Returns how many it put in `out`, -1 on error.
+// Searches by name using Podcast Index when configured or Apple otherwise.
+// Returns how many it put in `out`, -1 on error.
 // A query that is an address (http://, https://) finds that podcast: the
 // catalogue's when it has it, otherwise the feed read directly
 // (podcastrss.h).

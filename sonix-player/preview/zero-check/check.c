@@ -131,6 +131,8 @@ void search_open(void){}
 void playlistpage_open(void){playlist_opens++;}
 static int last_medialist=-1;
 void medialist_open(const char*t,library_list_t a,library_filter_t b,const char*c){(void)t;last_medialist=(int)a;(void)b;(void)c;}
+static int library_checks;
+void libraryscan_check_now(void){library_checks++;}
 void coverflow_attach_edge(lv_obj_t*o,gui_config_t*c){(void)o;(void)c;}
 bool coverflow_drag_active(void){return false;}
 bool switcher_back_drag_active(void){return false;}
@@ -151,6 +153,15 @@ void player_aux_refresh(lv_obj_t *b,lv_obj_t *i,lv_obj_t *m,lv_obj_t *mi){
  lv_image_set_src(i,mode_actions?&icon_shuffle:&icon_repeat_off);
  lv_obj_set_style_image_recolor(i,mode_actions?theme()->accent:theme()->text_secondary,0);
  lv_image_set_src(mi,&icon_ellipsis_vertical);
+}
+static bool test_favorite;
+void player_aux_fav_refresh(lv_obj_t *button, lv_obj_t *icon) {
+ (void)button;
+ lv_image_set_src(icon,test_favorite?&icon_star_filled:&icon_star);
+}
+void player_aux_fav_event(lv_event_t *e) {
+ test_favorite=!test_favorite;
+ player_aux_fav_refresh(lv_event_get_current_target(e),lv_event_get_user_data(e));
 }
 void player_sheet_open_full(bool b){player_sheet_open(b);}
 void player_lyrics_search_online(void){}
@@ -236,6 +247,20 @@ static lv_obj_t *find_button(lv_obj_t *root,int y,int minwidth){
 static lv_font_t font(int size,bool bold){
  char path[2048];snprintf(path,sizeof(path),"A:assets/fonts/%s.otf",bold?"bold":"default");
  lv_font_t*f=lv_tiny_ttf_create_file(path,size);assert(f);return *f;
+}
+static void check_favorite(lv_obj_t *screen) {
+ for(uint32_t i=0;i<lv_obj_get_child_count(screen);i++) {
+  lv_obj_t *button=lv_obj_get_child(screen,i);
+  if(!lv_obj_has_class(button,&lv_button_class)) continue;
+  lv_obj_t *icon=lv_obj_get_child(button,0);
+  if(!icon || !lv_obj_has_class(icon,&lv_image_class) || lv_image_get_src(icon)!=&icon_star) continue;
+  lv_obj_send_event(button,LV_EVENT_CLICKED,NULL);
+  assert(lv_image_get_src(icon)==&icon_star_filled);
+  lv_obj_send_event(button,LV_EVENT_CLICKED,NULL);
+  assert(lv_image_get_src(icon)==&icon_star);
+  return;
+ }
+ assert(false && "missing favorite button");
 }
 int main(int argc,char **argv){
  setbuf(stdout,NULL);
@@ -420,7 +445,7 @@ int main(int argc,char **argv){
  screenshot(music_screen,height==800?"music-large-lvgl":"music-large-720-lvgl");
  large=false;font_ui_24=font(24,false);font_ui_24_bold=font(24,true);font_cb();
  snprintf(state.current_file,sizeof(state.current_file),"/music/Nightcall.flac");snprintf(state.metadata.title,sizeof(state.metadata.title),"Nightcall");snprintf(state.metadata.artist,sizeof(state.metadata.artist),"Kavinsky");state.status=AUDIO_STATUS_PLAYING;state.progress_current_secs=102;state.progress_total_secs=258;
- sport_init(&cfg);sport_open();sports=lv_screen_active();assert(sports!=music_screen);screenshot(sports,height==800?"sport-lvgl":"sport-720-lvgl");
+ sport_init(&cfg);sport_open();sports=lv_screen_active();assert(sports!=music_screen);check_favorite(sports);screenshot(sports,height==800?"sport-lvgl":"sport-720-lvgl");
  lv_obj_t*play=find_button(sports,height-276,110);assert(play);lv_obj_send_event(play,LV_EVENT_CLICKED,NULL);assert(plays==1&&state.status==AUDIO_STATUS_PAUSED);
  lv_obj_t*prev=find_button(sports,height-252,60);assert(prev);lv_obj_send_event(prev,LV_EVENT_CLICKED,NULL);assert(prevs==1);
  lv_obj_t*next=NULL;for(uint32_t i=0;i<lv_obj_get_child_count(sports);i++){lv_obj_t*c=lv_obj_get_child(sports,i);if(lv_obj_has_class(c,&lv_button_class)&&lv_obj_get_y(c)==height-252&&lv_obj_get_x(c)>200)next=c;}
@@ -492,6 +517,7 @@ int main(int argc,char **argv){
  assert(!lv_obj_is_hidden(lv_obj_get_child(cover_box,0)));
  flow_open();assert(lv_image_get_src(borrowed_image)==&cover_fixture);
  screenshot(flow,height==800?"flow-lvgl":"flow-720-lvgl");
+ check_favorite(flow);
  // The "..." menu over FLOW, anchored where its ellipsis sits, with the entry
  // the online lyrics search adds. The labels mirror trackmenu_open()'s ITEMS.
  {
@@ -682,6 +708,7 @@ int main(int argc,char **argv){
   player_layout_set(PLAYER_LAYOUT_TAPE);
   tape_init(&cfg);tape_open();lv_obj_t *tape=lv_screen_active();
   assert(tape!=flow && tape!=sports);
+  check_favorite(tape);
   lv_timer_handler();
   screenshot(tape,height==800?"tape-lvgl":"tape-720-lvgl");
   popover_init();
@@ -835,5 +862,26 @@ int main(int argc,char **argv){
  assert(lv_obj_is_hidden(grid));
  lv_screen_load(browser_screen);tracks=20;lv_screen_load(music_screen);
  assert(!lv_obj_is_hidden(grid));
+ lv_indev_t *pull_pointer=lv_indev_create();
+ lv_indev_set_type(pull_pointer,LV_INDEV_TYPE_POINTER);
+ lv_indev_set_read_cb(pull_pointer,read_touch);
+ lv_indev_set_mode(pull_pointer,LV_INDEV_MODE_EVENT);
+ lv_obj_update_layout(music_screen);
+ lv_area_t grid_bounds;
+ lv_obj_get_coords(grid,&grid_bounds);
+ int pull_x=grid_bounds.x1+30, pull_y=grid_bounds.y1+30;
+ int opens_before=last_medialist;
+ touch(pull_pointer,pull_x,pull_y,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+30,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_RELEASED);
+ assert(library_checks==1 && lv_screen_active()==music_screen && last_medialist==opens_before);
+ advance_ui(300);
+ music_set_pull_to_check(false);
+ touch(pull_pointer,pull_x,pull_y,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_RELEASED);
+ assert(library_checks==1);
+ lv_indev_delete(pull_pointer);
  printf("Shared skin/Classic/section grids/dialog/splash/music/Sport checks passed at 480x%d.\n",height);return 0;
 }
