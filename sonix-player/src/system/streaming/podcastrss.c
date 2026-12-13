@@ -572,8 +572,14 @@ static bool fetch(const char *url, parsed_t *out) {
 	int status = 0;
 	if (!http_get_ex(url, "User-Agent: " HTTP_USER_AGENT "\r\n", false, &body, &len, RSS_BODY_MAX, RSS_TIMEOUT_SECS,
 					 &status)) {
-		const char *why = http_last_error();
-		podcast_set_last_error(why && why[0] ? why : tr("podcast_rss_unreachable"));
+		if (status >= 400) {
+			char error[256];
+			snprintf(error, sizeof(error), tr("podcast_directory_status"), status);
+			podcast_set_last_error(error);
+		} else {
+			const char *why = http_last_error();
+			podcast_set_last_error(why && why[0] ? why : tr("podcast_rss_unreachable"));
+		}
 		free(body);
 		return false;
 	}

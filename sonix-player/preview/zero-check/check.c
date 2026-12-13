@@ -148,6 +148,7 @@ void player_sheet_attach_drag(lv_obj_t*o,bool b){(void)o;(void)b;}
 void player_sheet_open(bool b){(void)b;player_opens++;}
 void player_aux_mode_event(lv_event_t *e){(void)e;mode_actions++;}
 void player_aux_more_event(lv_event_t *e){more_actions++;more_anchor=lv_event_get_current_target(e);}
+bool player_aux_podcast_menu_event(lv_event_t *e){(void)e;return false;}
 void player_aux_refresh(lv_obj_t *b,lv_obj_t *i,lv_obj_t *m,lv_obj_t *mi){
  lv_obj_set_hidden(b,state.live);lv_obj_set_hidden(m,state.live);
  lv_image_set_src(i,mode_actions?&icon_shuffle:&icon_repeat_off);

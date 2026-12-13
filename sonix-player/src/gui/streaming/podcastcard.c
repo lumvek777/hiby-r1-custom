@@ -1831,6 +1831,10 @@ static void filter_cb(lv_event_t *e) {
 	}
 }
 
+static void playback_mode_row_cb(lv_event_t *e) {
+	podcastpage_playback_menu(lv_event_get_current_target(e), false);
+}
+
 static void corner_cb(lv_event_t *e) {
 	if (switcher_back_drag_active()) {
 		return;
@@ -2242,6 +2246,9 @@ static void build_page(page_t *p, gui_config_t *cfg) {
 		lv_obj_set_width(p->online_row, width);
 		lv_obj_set_hidden(p->online_row, true);
 	}
+
+	lv_obj_t *playback_row = settingsrow_add(p->page, "trackmenu_playback_mode", NULL, playback_mode_row_cb, NULL);
+	lv_obj_set_width(playback_row, width);
 
 	tabbar_create(&p->filters, p->page);
 	lv_obj_set_width(p->filters.bar, width);

@@ -13,6 +13,7 @@
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/keyboard.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/nowplaying/trackmenu.h"
 #include "src/gui/shell/pagetimer.h"
 #include "src/gui/shell/popover.h"
 #include "src/gui/shell/toast.h"
@@ -186,6 +187,7 @@ static pthread_cond_t result_taken = PTHREAD_COND_INITIALIZER;
 static job_t pending;
 static bool have_pending;
 static bool worker_started;
+static bool worker_writes_list; // protected by job_lock
 
 // The results. Two arrays and not one because a podcast and an episode do not
 // share fields, and merging them into a single struct would leave half the
@@ -228,6 +230,7 @@ static void list_nav_commit(void);
 static void fill_list(int from);
 static void busy_hide(void);
 static void prefetch_urgent(const char *wanted_path);
+static bool show_followed_now(void);
 static bool show_card_now(void);
 static void backfill_start(void);
 
@@ -1306,11 +1309,12 @@ static bool list_back_guard(void) {
 	// The top step is PEEKED at and redone; the stack only shortens once the
 	// result has arrived (list_nav_commit).
 	job_t previous = list_history[list_history_len - 1];
-	// The card's podcasts are not the worker's: they are drawn on the spot.
-	if (previous.kind == JOB_CARD) {
-		if (show_card_now()) {
-			return true;
-		}
+	// Local roots can be restored while an episode feed is still loading.
+	if (previous.kind == JOB_CARD && show_card_now()) {
+		return true;
+	}
+	if (previous.kind == JOB_FOLLOWED && show_followed_now()) {
+		return true;
 	}
 	inflight_job = previous;
 	inflight_valid = true;
@@ -1741,7 +1745,7 @@ static void run_feed_job(const job_t *job) {
 		want = PODCAST_MAX_HELD;
 	}
 	feed_answer_error[0] = '\0';
-	feed_answer_has_info = job->feed != 0 && podcast_feed(job->id, &feed_answer_info);
+	feed_answer_has_info = false;
 	int n = podcast_episodes(job->id, queued_episodes, want);
 	if (n < 0) {
 		snprintf(feed_answer_error, sizeof(feed_answer_error), "%s", podcast_last_error());
@@ -1757,6 +1761,8 @@ static void run_feed_job(const job_t *job) {
 			}
 		}
 		int raw = podcast_last_raw_count();
+		// A successful RSS episode fetch has already cached the show details.
+		feed_answer_has_info = job->feed != 0 && podcast_feed(job->id, &feed_answer_info);
 		queued_count = n;
 		queued_complete = want >= PODCAST_MAX_HELD || raw < want;
 		feed_answer_full = raw >= want;
@@ -1928,6 +1934,7 @@ static void *worker_main(void *arg) {
 
 		job_t job = pending;
 		have_pending = false;
+		worker_writes_list = job.kind != JOB_FEED;
 		pthread_mutex_unlock(&job_lock);
 
 		// A podcast's page: its own answer, which leaves the list on this page
@@ -2069,6 +2076,7 @@ static void *worker_main(void *arg) {
 		}
 
 		pthread_mutex_lock(&job_lock);
+		worker_writes_list = false;
 		result_pending = true;
 		pthread_mutex_unlock(&job_lock);
 		gui_post(job_done_cb, NULL);
@@ -3259,6 +3267,15 @@ static void build_search_page(gui_config_t *cfg) {
 // the pills, and the page state
 // ---------------------------------------------------------------------------
 
+// Episode jobs use separate result storage. A list job owns these arrays
+// until the GUI has taken its result.
+static bool list_results_busy(void) {
+	pthread_mutex_lock(&job_lock);
+	bool busy = (have_pending && pending.kind != JOB_FEED) || worker_writes_list || result_pending;
+	pthread_mutex_unlock(&job_lock);
+	return busy || inflight_valid;
+}
+
 // "My podcasts" does NOT go through the worker.
 //
 // The followed list is in memory (podcastsubs.h reads it from the card once):
@@ -3266,14 +3283,8 @@ static void build_search_page(gui_config_t *cfg) {
 // result comes back, and -- since the page refreshes it at every entry -- a loop
 // that bites its own tail: the result changed screen, the screen change started
 // the refresh again. There is nothing to wait for here: fill and be done.
-//
-// Not done while the worker is working: the result arrays are the same ones, and
-// rewriting them under it is the one way to get this wrong.
 static bool show_followed_now(void) {
-	pthread_mutex_lock(&job_lock);
-	bool busy = have_pending || result_pending;
-	pthread_mutex_unlock(&job_lock);
-	if (busy || inflight_valid) {
+	if (list_results_busy()) {
 		return false;
 	}
 
@@ -3281,6 +3292,8 @@ static bool show_followed_now(void) {
 	result_kind = JOB_FOLLOWED;
 	result_count = podcastsubs_list(result_feeds, PODCAST_MAX_HELD);
 	snprintf(result_title, sizeof(result_title), "%s", tr("podcast_my_podcasts"));
+	page_more = false;
+	page_loading = false;
 	fill_list(0);
 
 	// This is the section's root: the list stack restarts here.
@@ -3296,10 +3309,7 @@ static bool show_followed_now(void) {
 // The podcasts on the card, the same way: they are read from the card here and
 // now, with nothing to wait for.
 static bool show_card_now(void) {
-	pthread_mutex_lock(&job_lock);
-	bool busy = have_pending || result_pending;
-	pthread_mutex_unlock(&job_lock);
-	if (busy || inflight_valid) {
+	if (list_results_busy()) {
 		return false;
 	}
 
@@ -3307,6 +3317,8 @@ static bool show_card_now(void) {
 	result_kind = JOB_CARD;
 	result_count = podcastcard_shows(card_shows, PODCASTCARD_MAX_SHOWS);
 	snprintf(result_title, sizeof(result_title), "%s", tr("podcast_pill_card"));
+	page_more = false;
+	page_loading = false;
 	fill_list(0);
 
 	job_t root = {0};
@@ -3694,19 +3706,16 @@ static void build_controls_page(gui_config_t *cfg) {
 	switcher_attach_back_gesture(controls_screen);
 }
 
-static lv_obj_t *stop_episode_switch;
+static lv_obj_t *playback_pill[3];
 static settingsrow_duration_t sleep_row;
 static lv_obj_t *order_pill[2];
 static lv_obj_t *margin_pill[3];
 static const int MARGIN_VALUES[3] = {30, 60, 120};
 
 static void refresh_settings_rows(void) {
-	if (stop_episode_switch) {
-		if (podcast_stop_at_episode_end()) {
-			lv_obj_add_state(stop_episode_switch, LV_STATE_CHECKED);
-		} else {
-			lv_obj_remove_state(stop_episode_switch, LV_STATE_CHECKED);
-		}
+	podcast_playback_mode_t mode = podcast_playback_mode();
+	for (int i = 0; i < 3; i++) {
+		settingsrow_pill_active(playback_pill[i], (int)mode == i);
 	}
 	// The control centre switches this timer too, so the switch and the
 	// wheels are read again rather than trusted from the last visit.
@@ -3753,8 +3762,12 @@ static void settings_rows_loaded_cb(lv_event_t *e) {
 	refresh_settings_rows();
 }
 
-static void stop_episode_cb(lv_event_t *e) {
-	podcast_set_stop_at_episode_end(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+static void playback_mode_cb(lv_event_t *e) {
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	podcast_set_playback_mode((podcast_playback_mode_t)(intptr_t)lv_event_get_user_data(e));
+	refresh_settings_rows();
 }
 
 static void sleep_toggle_cb(lv_event_t *e) {
@@ -3775,7 +3788,14 @@ static void build_settings_page(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "podcast_settings");
 
 	settingsrow_add(container, "change_controls", NULL, switch_screen_cb, controls_screen);
-	settingsrow_toggle(container, "podcast_stop_at_end_of_episode", &stop_episode_switch, stop_episode_cb);
+	lv_obj_t *pills = NULL;
+	settingsrow_pills(container, "trackmenu_playback_mode", &pills);
+	playback_pill[PODCAST_PLAY_IN_ORDER] =
+		settingsrow_pill(pills, "podcast_play_in_order", PODCAST_PLAY_IN_ORDER, playback_mode_cb);
+	playback_pill[PODCAST_PLAY_ONE] =
+		settingsrow_pill(pills, "podcast_play_one", PODCAST_PLAY_ONE, playback_mode_cb);
+	playback_pill[PODCAST_REPEAT_EPISODE] =
+		settingsrow_pill(pills, "podcast_repeat_episode", PODCAST_REPEAT_EPISODE, playback_mode_cb);
 	// Its own, and not the music one: a stretch set for falling asleep to a
 	// podcast should not be counting down over an album the next morning.
 	settingsrow_toggle_duration(container, "sleep_timer", sleep_toggle_cb, sleep_wheel_cb, &sleep_row);
@@ -3786,7 +3806,6 @@ static void build_settings_page(gui_config_t *cfg) {
 	settingsrow_action(container, "podcast_opml_export", export_opml_cb, NULL);
 
 	// The podcasts on the card.
-	lv_obj_t *pills = NULL;
 	settingsrow_pills(container, "podcast_episode_order", &pills);
 	order_pill[0] = settingsrow_pill(pills, "podcast_order_newest", 0, order_cb);
 	order_pill[1] = settingsrow_pill(pills, "podcast_order_oldest", 1, order_cb);
@@ -3806,6 +3825,27 @@ static void build_settings_page(gui_config_t *cfg) {
 // ---------------------------------------------------------------------------
 // from outside
 // ---------------------------------------------------------------------------
+
+static void podcast_mode_pick_action(void *user) {
+	podcast_set_playback_mode((podcast_playback_mode_t)(intptr_t)user);
+}
+
+static void podcast_queue_action(void *user) {
+	(void)user;
+	trackmenu_open_queue();
+}
+
+void podcastpage_playback_menu(lv_obj_t *anchor, bool include_queue) {
+	popover_item_t items[] = {
+		{"podcast_play_in_order", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_PLAY_IN_ORDER},
+		{"podcast_play_one", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_PLAY_ONE},
+		{"podcast_repeat_episode", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_REPEAT_EPISODE},
+		{"trackmenu_queue", podcast_queue_action, NULL},
+	};
+	items[podcast_playback_mode()].checked = true;
+	int count = (int)(sizeof(items) / sizeof(items[0]));
+	popover_show(anchor, items, include_queue ? count : count - 1);
+}
 
 lv_obj_t *podcastpage_settings_screen(void) { return settings_screen; }
 
@@ -3841,10 +3881,7 @@ static void backfill_finished_cb(void *user) {
 	if (list_kind != JOB_FOLLOWED) {
 		return;
 	}
-	pthread_mutex_lock(&job_lock);
-	bool busy = have_pending || result_pending;
-	pthread_mutex_unlock(&job_lock);
-	if (busy || inflight_valid) {
+	if (list_results_busy()) {
 		return;
 	}
 	podcast_feed_t *subs = malloc(sizeof(*subs) * PODCASTSUBS_MAX);

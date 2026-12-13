@@ -116,6 +116,8 @@ void player_screen_next(void);
 // keep the caller as their anchor, so menus open on that same screen.
 void player_aux_mode_event(lv_event_t *e);
 void player_aux_more_event(lv_event_t *e);
+// Opens the episode menu and returns true when a podcast is playing.
+bool player_aux_podcast_menu_event(lv_event_t *e);
 void player_aux_refresh(lv_obj_t *mode_button, lv_obj_t *mode_icon,
                         lv_obj_t *more_button, lv_obj_t *more_icon);
 

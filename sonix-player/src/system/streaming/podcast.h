@@ -140,11 +140,13 @@ int podcast_speed_permille(void);
 void podcast_set_speed_permille(int permille);
 double podcast_speed(void);
 
-// Stop at the end of the episode: when this one finishes, the queue stays where
-// it is instead of starting the next. The audiobook's chapter-end switch under
-// another name, and for the same listener -- somebody following one thing at a
-// time, who does not want the next hour starting on its own.
-bool podcast_stop_at_episode_end(void);
-void podcast_set_stop_at_episode_end(bool on);
+typedef enum {
+	PODCAST_PLAY_IN_ORDER,
+	PODCAST_PLAY_ONE,
+	PODCAST_REPEAT_EPISODE,
+} podcast_playback_mode_t;
+
+podcast_playback_mode_t podcast_playback_mode(void);
+void podcast_set_playback_mode(podcast_playback_mode_t mode);
 
 #endif /* PODCAST_H */

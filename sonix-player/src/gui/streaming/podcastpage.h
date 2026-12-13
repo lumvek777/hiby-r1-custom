@@ -29,6 +29,9 @@ bool podcastpage_open_feed(long long feed_id, const char *title);
 // control centre's sleep button for podcasts opens on a long press.
 lv_obj_t *podcastpage_settings_screen(void);
 
+// The episode playback-mode picker, optionally with a shortcut to the queue.
+void podcastpage_playback_menu(lv_obj_t *anchor, bool include_queue);
+
 // Back to the section on the followed podcasts: where the OPML import ends.
 void podcastpage_open_followed(void);
 

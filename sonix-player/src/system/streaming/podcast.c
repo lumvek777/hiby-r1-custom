@@ -616,6 +616,19 @@ void podcast_set_speed_permille(int permille) {
 
 double podcast_speed(void) { return (double)podcast_speed_permille() / 1000.0; }
 
-bool podcast_stop_at_episode_end(void) { return config_get_int("podcast", "stop_episode_end", 0) != 0; }
+podcast_playback_mode_t podcast_playback_mode(void) {
+	long mode = config_get_int("podcast", "playback_mode", -1);
+	switch (mode) {
+	case PODCAST_PLAY_IN_ORDER:
+	case PODCAST_PLAY_ONE:
+	case PODCAST_REPEAT_EPISODE:
+		return (podcast_playback_mode_t)mode;
+	default:
+		return config_get_int("podcast", "stop_episode_end", 0) ? PODCAST_PLAY_ONE : PODCAST_PLAY_IN_ORDER;
+	}
+}
 
-void podcast_set_stop_at_episode_end(bool on) { config_set_int("podcast", "stop_episode_end", on ? 1 : 0); }
+void podcast_set_playback_mode(podcast_playback_mode_t mode) {
+	config_set_int("podcast", "playback_mode", mode);
+	config_save();
+}

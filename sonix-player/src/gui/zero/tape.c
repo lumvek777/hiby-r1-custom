@@ -802,6 +802,9 @@ static void menu_cb(lv_event_t *e) {
 	if (switcher_back_drag_active() || player_sheet_drag_active()) {
 		return;
 	}
+	if (player_aux_podcast_menu_event(e)) {
+		return;
+	}
 	more_anchor = lv_event_get_current_target(e);
 	// The list of other playback functions is the one the other views offer,
 	// with the mode switch added at the end. The words entry flips its label

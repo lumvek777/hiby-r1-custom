@@ -49,6 +49,7 @@
 #include "src/system/library/lyrics.h"
 #include "src/system/device/led.h"
 #include "src/system/playback/playlist.h"
+#include "src/gui/streaming/podcastpage.h"
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
@@ -207,7 +208,7 @@ static bool lyrics_look_on;
 static lv_obj_t *prev_btn_obj;
 static lv_obj_t *next_btn_obj;
 static lv_obj_t *more_btn_obj;
-static lv_obj_t *more_btn_icon; // ellipsis on a track, chapters on a book
+static lv_obj_t *more_btn_icon;
 static lv_obj_t *repeat_btn_obj;
 static lv_obj_t *speed_btn_obj;	 // stands in the repeat button's place on a book
 static lv_obj_t *speed_btn_icon;
@@ -549,14 +550,6 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 									: forward == AUDIOBOOK_SKIP_LONG ? &icon_next_30
 																	 : &icon_next_10);
 	}
-	// A book has a menu of its own behind the usual glyph: chapters,
-	// bookmarks, summary. On a podcast the same button goes straight to the
-	// episodes, the only thing wanted from it, rather than to a menu whose one
-	// useful entry would always be picked.
-	if (more_btn_icon) {
-		lv_image_set_src(more_btn_icon, podcast && !book ? &icon_podcast_episodes : &icon_ellipsis_vertical);
-	}
-
 	// The star and the repeat mode are about the music library and its queue.
 	// On a book they are not merely useless: starring would write a row into
 	// the music favourites for a file the music library does not index, and
@@ -565,9 +558,8 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 	//
 	// On a podcast the star stays but means something else: it follows the
 	// podcast, putting it under the subscribed feeds -- the same promise the
-	// star makes everywhere, "find this again without searching". Repeat still
-	// goes: a queue of episodes is not an album, and looping the last twenty
-	// instalments is nothing anybody asks for.
+	// star makes everywhere, "find this again without searching". Podcast
+	// playback modes are offered in the episode menu.
 	if (fav_btn_obj) {
 		if (book) {
 			lv_obj_set_hidden(fav_btn_obj, true);
@@ -4159,7 +4151,7 @@ static void handle_track_finished(void) {
 	// for, which is what makes this the cheaper half of the audiobook's version.
 	char path[512];
 	audio_get_current_file(path, sizeof(path));
-	if (podcast_stop_at_episode_end() && podcastcache_is_episode(path)) {
+	if (podcastcache_is_episode(path) && podcast_playback_mode() == PODCAST_PLAY_ONE) {
 		fprintf(stderr, "player: end of the episode; not starting the next\n");
 		refresh_now_playing();
 		return;
@@ -4519,8 +4511,15 @@ static void book_summary_action(void *user) {
 	audiobookextras_open_current_summary();
 }
 
-// The overflow button: the book's menu on a book, the episode queue on a
-// podcast, the track menu on anything else.
+bool player_aux_podcast_menu_event(lv_event_t *e) {
+	if (!podcast_mode || audiobook_mode) {
+		return false;
+	}
+	podcastpage_playback_menu(lv_event_get_current_target(e), true);
+	return true;
+}
+
+// The overflow button offers the actions for the current type of audio.
 static void more_btn_event_cb(lv_event_t *e) {
 	if (audiobook_mode) {
 		static const popover_item_t BOOK_ITEMS[] = {
@@ -4532,10 +4531,7 @@ static void more_btn_event_cb(lv_event_t *e) {
 		popover_show(lv_event_get_current_target(e), BOOK_ITEMS, (int)(sizeof(BOOK_ITEMS) / sizeof(BOOK_ITEMS[0])));
 		return;
 	}
-	// A podcast has no chapters: it has episodes, and the episodes are already
-	// the queue. The button goes straight there.
-	if (podcast_mode) {
-		trackmenu_open_queue();
+	if (player_aux_podcast_menu_event(e)) {
 		return;
 	}
 	trackmenu_open(lv_event_get_current_target(e));
