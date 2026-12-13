@@ -5627,6 +5627,8 @@ void player_init(gui_config_t *cfg) {
 	// And the third, same corner and same size as the other two.
 	podcast_badge = lv_image_create(cover_panel);
 	lv_image_set_src(podcast_badge, &icon_podcast_badge);
+	lv_obj_set_clickable(podcast_badge, true);
+	lv_obj_add_event_cb(podcast_badge, podcastpage_player_settings_event, LV_EVENT_CLICKED, NULL);
 	lv_obj_align(podcast_badge, LV_ALIGN_TOP_RIGHT, -BADGE_INSET, badge_top());
 	lv_obj_set_hidden(podcast_badge, true);
 

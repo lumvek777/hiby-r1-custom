@@ -149,6 +149,14 @@ void player_sheet_open(bool b){(void)b;player_opens++;}
 void player_aux_mode_event(lv_event_t *e){(void)e;mode_actions++;}
 void player_aux_more_event(lv_event_t *e){more_actions++;more_anchor=lv_event_get_current_target(e);}
 bool player_aux_podcast_menu_event(lv_event_t *e){(void)e;return false;}
+static bool test_podcast;
+static lv_obj_t *podcast_mode_anchor,*podcast_settings_anchor;
+void podcastpage_player_settings_event(lv_event_t *e){podcast_settings_anchor=lv_event_get_current_target(e);}
+bool podcastcache_is_episode(const char *file){return test_podcast && file[0];}
+void podcastpage_playback_menu(lv_obj_t *anchor,bool include_player_actions){
+ assert(!include_player_actions);
+ podcast_mode_anchor=anchor;
+}
 void player_aux_refresh(lv_obj_t *b,lv_obj_t *i,lv_obj_t *m,lv_obj_t *mi){
  lv_obj_set_hidden(b,state.live);lv_obj_set_hidden(m,state.live);
  lv_image_set_src(i,mode_actions?&icon_shuffle:&icon_repeat_off);
@@ -598,6 +606,19 @@ int main(int argc,char **argv){
  test_lyrics.lines=test_lyric_lines;test_lyrics.count=6;test_lyric_revision++;state.progress_current_secs=102;
  lv_obj_send_event(queue_switch,LV_EVENT_CLICKED,NULL);
  assert(!lv_obj_is_hidden(list) && lv_obj_is_hidden(words_view) && lv_screen_active()==flow);
+ test_podcast=true;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(!strcmp(lv_label_get_text(lyrics_switch),tr("trackmenu_playback_mode")));
+ assert(lv_obj_get_x(lyrics_switch)>=lv_obj_get_x(queue_switch)+lv_obj_get_width(queue_switch));
+ lv_obj_send_event(lyrics_switch,LV_EVENT_CLICKED,NULL);
+ assert(podcast_mode_anchor==lyrics_switch && !lv_obj_is_hidden(list) && lv_obj_is_hidden(words_view));
+ lv_obj_t *microphone=lv_obj_get_child(cover_box,2);
+ assert(lv_image_get_src(microphone)==&icon_podcast_badge && !lv_obj_is_hidden(microphone));
+ lv_obj_send_event(microphone,LV_EVENT_CLICKED,NULL);
+ assert(podcast_settings_anchor==microphone);
+ test_podcast=false;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(!strcmp(lv_label_get_text(lyrics_switch),tr("trackmenu_lyrics")) && lv_obj_is_hidden(microphone));
  lv_obj_t *flow_row=lv_obj_get_child(canvas,1);
  lv_obj_send_event(flow_row,LV_EVENT_PRESSED,NULL);lv_obj_send_event(flow_row,LV_EVENT_CLICKED,NULL);
  assert(flow_jumps==1 && flow_current==1 && lv_screen_active()==flow);

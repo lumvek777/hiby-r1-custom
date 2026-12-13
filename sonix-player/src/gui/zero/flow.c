@@ -8,10 +8,12 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/streaming/podcastpage.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playlist.h"
+#include "src/system/streaming/podcastcache.h"
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -23,7 +25,7 @@
  * images or queue copy, and no calls into the decoder from this module. */
 #define FLOW_POOL 8
 #define FLOW_PITCH 80
-static lv_obj_t *cover_frame,*cover_image,*cover_placeholder;
+static lv_obj_t *cover_frame,*cover_image,*cover_placeholder,*podcast_badge;
 static lv_obj_t *screen,*title,*artist,*elapsed,*total,*seek,*play_icon;
 static lv_obj_t *prev,*next,*mode,*mode_icon,*more,*more_icon,*fav,*fav_icon;
 static lv_obj_t *viewport,*body,*empty,*queue_caption;
@@ -44,7 +46,7 @@ static lv_obj_t *lyrics_view,*lyrics_body,*lyrics_note,*lyrics_tab;
 static lv_obj_t *lyric_rows[FLOW_LYRIC_POOL];
 static int lyric_indices[FLOW_LYRIC_POOL],*lyric_offsets,lyric_count,lyric_active=-1;
 static unsigned lyric_revision=UINT_MAX;
-static bool lyrics_mode,lyric_ready,lyric_auto_scroll;
+static bool lyrics_mode,lyric_ready,lyric_auto_scroll,podcast_now;
 static uint32_t lyric_user_until;
 static int lyric_font_height;
 static void lyrics_bind(void) {
@@ -115,7 +117,12 @@ static void lyrics_refresh(const device_state_t *state) {
 }
 static void content_pick(lv_event_t *e) {
  if(switcher_back_drag_active() || player_sheet_drag_active())return;
- lyrics_mode=(intptr_t)lv_event_get_user_data(e)!=0;
+ bool right_tab=(intptr_t)lv_event_get_user_data(e)!=0;
+ if(right_tab && podcast_now) {
+  podcastpage_playback_menu(lv_event_get_current_target(e),false);
+  return;
+ }
+ lyrics_mode=right_tab;
  refresh();
 }
 
@@ -224,13 +231,18 @@ static void refresh(void) {
   lv_obj_update_layout(viewport);
  }
  current=playing;
+ podcast_now=!state.live && podcastcache_is_episode(state.current_file);
+ lv_obj_set_hidden(podcast_badge,!podcast_now);
+ if(podcast_now)lyrics_mode=false;
+ lv_obj_set_width(queue_caption,podcast_now?144:lv_obj_get_width(screen)-196);
+ lv_obj_set_width(lyrics_tab,podcast_now?lv_pct(55):128);
  char heading[64];snprintf(heading,sizeof(heading),"%s / %d",tr("trackmenu_queue"),count);caption(queue_caption,heading);
- caption(lyrics_tab,tr("trackmenu_lyrics"));
+ caption(lyrics_tab,podcast_now?tr("trackmenu_playback_mode"):tr("trackmenu_lyrics"));
  caption(empty,state.live?tr("zero_queue_live"):tr("zero_queue_empty"));
  lv_obj_set_hidden(empty,lyrics_mode || count>0);
  lv_obj_set_hidden(viewport,lyrics_mode);lv_obj_set_hidden(lyrics_view,!lyrics_mode);
  theme_zero_style(queue_caption,LV_STYLE_TEXT_COLOR,lyrics_mode?ZERO_GREY:ZERO_RED,0);
- theme_zero_style(lyrics_tab,LV_STYLE_TEXT_COLOR,lyrics_mode?ZERO_RED:ZERO_GREY,0);
+ theme_zero_style(lyrics_tab,LV_STYLE_TEXT_COLOR,podcast_now?ZERO_WHITE:lyrics_mode?ZERO_RED:ZERO_GREY,0);
  if(lyrics_mode)lyrics_refresh(&state);else bind_rows();
 }
 void flow_cover_update(const lv_image_dsc_t *cover) {
@@ -287,6 +299,12 @@ void flow_init(gui_config_t *cfg) {
  lv_obj_set_style_clip_corner(cover_frame,true,0);lv_obj_set_scrollable(cover_frame,false);
  cover_placeholder=zero_art(cover_frame,ZERO_ICON_MUSIC_BASE+1,48,48);lv_obj_center(cover_placeholder);
  cover_image=lv_image_create(cover_frame);lv_obj_set_hidden(cover_image,true);
+ podcast_badge=lv_image_create(cover_frame);
+ lv_image_set_src(podcast_badge,&icon_podcast_badge);
+ lv_obj_align(podcast_badge,LV_ALIGN_TOP_RIGHT,0,0);
+ lv_obj_set_clickable(podcast_badge,true);
+ lv_obj_add_event_cb(podcast_badge,podcastpage_player_settings_event,LV_EVENT_CLICKED,NULL);
+ lv_obj_set_hidden(podcast_badge,true);
  title=text(screen,tr("player_no_track_loaded"),136,top+4,w-184,&font_ui_36_bold,ZERO_WHITE);lv_obj_set_height(title,76);lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
  artist=text(screen,"",136,top+82,w-184,&font_ui_22,ZERO_GREY);lv_obj_set_height(artist,32);lv_label_set_long_mode(artist,LV_LABEL_LONG_DOT);
  elapsed=text(screen,"0:00",24,top+112,288,&font_ui_64_bold,ZERO_WHITE);
@@ -304,7 +322,8 @@ void flow_init(gui_config_t *cfg) {
  queue_caption=text(screen,"",24,top+312,w-148,&font_ui_18,ZERO_GREY);
  lv_obj_set_ext_click_area(queue_caption,12);lv_obj_set_clickable(queue_caption,true);
  lv_obj_add_event_cb(queue_caption,content_pick,LV_EVENT_CLICKED,(void *)(intptr_t)0);
- lyrics_tab=text(screen,tr("trackmenu_lyrics"),cfg->screen_width-152,top+312,128,&font_ui_18,ZERO_GREY);
+ lyrics_tab=text(screen,tr("trackmenu_lyrics"),0,0,128,&font_ui_18,ZERO_GREY);
+ lv_obj_align(lyrics_tab,LV_ALIGN_TOP_RIGHT,-24,top+312);
  lv_label_set_long_mode(lyrics_tab,LV_LABEL_LONG_DOT);lv_obj_set_height(lyrics_tab,32);
  lv_obj_set_style_text_align(lyrics_tab,LV_TEXT_ALIGN_RIGHT,0);lv_obj_set_ext_click_area(lyrics_tab,12);
  lv_obj_set_clickable(lyrics_tab,true);lv_obj_add_event_cb(lyrics_tab,content_pick,LV_EVENT_CLICKED,(void *)(intptr_t)1);

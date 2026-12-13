@@ -3835,16 +3835,36 @@ static void podcast_queue_action(void *user) {
 	trackmenu_open_queue();
 }
 
-void podcastpage_playback_menu(lv_obj_t *anchor, bool include_queue) {
+static void podcast_player_settings_action(void *user) {
+	(void)user;
+	bool return_to_sheet = player_sheet_is_open();
+	if (return_to_sheet) {
+		player_sheet_close(false);
+	}
+	switch_screen(settings_screen);
+	if (return_to_sheet) {
+		switcher_set_player_return(settings_screen);
+	}
+}
+
+void podcastpage_player_settings_event(lv_event_t *e) {
+	(void)e;
+	if (!switcher_back_drag_active() && !player_sheet_drag_active()) {
+		podcast_player_settings_action(NULL);
+	}
+}
+
+void podcastpage_playback_menu(lv_obj_t *anchor, bool include_player_actions) {
 	popover_item_t items[] = {
 		{"podcast_play_in_order", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_PLAY_IN_ORDER},
 		{"podcast_play_one", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_PLAY_ONE},
 		{"podcast_repeat_episode", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_REPEAT_EPISODE},
 		{"trackmenu_queue", podcast_queue_action, NULL},
+		{"podcast_settings", podcast_player_settings_action, NULL},
 	};
 	items[podcast_playback_mode()].checked = true;
 	int count = (int)(sizeof(items) / sizeof(items[0]));
-	popover_show(anchor, items, include_queue ? count : count - 1);
+	popover_show(anchor, items, include_player_actions ? count : count - 2);
 }
 
 lv_obj_t *podcastpage_settings_screen(void) { return settings_screen; }
