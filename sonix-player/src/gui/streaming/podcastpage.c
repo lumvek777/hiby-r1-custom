@@ -3847,11 +3847,20 @@ static void podcast_player_settings_action(void *user) {
 	}
 }
 
-void podcastpage_player_settings_event(lv_event_t *e) {
+static void podcast_player_settings_event(lv_event_t *e) {
 	(void)e;
 	if (!switcher_back_drag_active() && !player_sheet_drag_active()) {
 		podcast_player_settings_action(NULL);
 	}
+}
+
+lv_obj_t *podcastpage_player_badge_create(lv_obj_t *parent) {
+	lv_obj_t *badge = lv_image_create(parent);
+	lv_image_set_src(badge, &icon_podcast_badge);
+	lv_obj_set_clickable(badge, true);
+	lv_obj_add_event_cb(badge, podcast_player_settings_event, LV_EVENT_CLICKED, NULL);
+	lv_obj_set_hidden(badge, true);
+	return badge;
 }
 
 void podcastpage_playback_menu(lv_obj_t *anchor, bool include_player_actions) {

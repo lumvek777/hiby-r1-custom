@@ -5625,12 +5625,8 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_hidden(tidal_badge, true);
 
 	// And the third, same corner and same size as the other two.
-	podcast_badge = lv_image_create(cover_panel);
-	lv_image_set_src(podcast_badge, &icon_podcast_badge);
-	lv_obj_set_clickable(podcast_badge, true);
-	lv_obj_add_event_cb(podcast_badge, podcastpage_player_settings_event, LV_EVENT_CLICKED, NULL);
+	podcast_badge = podcastpage_player_badge_create(cover_panel);
 	lv_obj_align(podcast_badge, LV_ALIGN_TOP_RIGHT, -BADGE_INSET, badge_top());
-	lv_obj_set_hidden(podcast_badge, true);
 
 	// Shown while there is no artwork for the current track.
 	cover_placeholder_icon = lv_image_create(cover_panel);

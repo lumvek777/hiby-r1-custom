@@ -31,7 +31,7 @@ lv_obj_t *podcastpage_settings_screen(void);
 
 // The episode playback-mode picker, optionally with queue and settings actions.
 void podcastpage_playback_menu(lv_obj_t *anchor, bool include_player_actions);
-void podcastpage_player_settings_event(lv_event_t *e);
+lv_obj_t *podcastpage_player_badge_create(lv_obj_t *parent);
 
 // Back to the section on the followed podcasts: where the OPML import ends.
 void podcastpage_open_followed(void);

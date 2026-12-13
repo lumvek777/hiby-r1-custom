@@ -299,12 +299,8 @@ void flow_init(gui_config_t *cfg) {
  lv_obj_set_style_clip_corner(cover_frame,true,0);lv_obj_set_scrollable(cover_frame,false);
  cover_placeholder=zero_art(cover_frame,ZERO_ICON_MUSIC_BASE+1,48,48);lv_obj_center(cover_placeholder);
  cover_image=lv_image_create(cover_frame);lv_obj_set_hidden(cover_image,true);
- podcast_badge=lv_image_create(cover_frame);
- lv_image_set_src(podcast_badge,&icon_podcast_badge);
+ podcast_badge=podcastpage_player_badge_create(cover_frame);
  lv_obj_align(podcast_badge,LV_ALIGN_TOP_RIGHT,0,0);
- lv_obj_set_clickable(podcast_badge,true);
- lv_obj_add_event_cb(podcast_badge,podcastpage_player_settings_event,LV_EVENT_CLICKED,NULL);
- lv_obj_set_hidden(podcast_badge,true);
  title=text(screen,tr("player_no_track_loaded"),136,top+4,w-184,&font_ui_36_bold,ZERO_WHITE);lv_obj_set_height(title,76);lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
  artist=text(screen,"",136,top+82,w-184,&font_ui_22,ZERO_GREY);lv_obj_set_height(artist,32);lv_label_set_long_mode(artist,LV_LABEL_LONG_DOT);
  elapsed=text(screen,"0:00",24,top+112,288,&font_ui_64_bold,ZERO_WHITE);

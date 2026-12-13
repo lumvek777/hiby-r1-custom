@@ -7,9 +7,11 @@
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/streaming/podcastpage.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
 #include "src/system/playback/device_state.h"
+#include "src/system/streaming/podcastcache.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,7 +19,7 @@
 /* A second control surface over existing playback, not a second player.
  * No seek gestures, artwork decoding, screen-on lock or workout sensors. */
 static lv_obj_t *screen, *title, *artist, *time_label, *total_label;
-static lv_obj_t *progress, *play_icon, *prev_btn, *next_btn;
+static lv_obj_t *progress, *play_icon, *prev_btn, *next_btn, *podcast_badge;
 static lv_timer_t *timer;
 static lv_obj_t *mode_button, *mode_icon, *more_button, *more_icon, *fav, *fav_icon;
 #define PROGRESS_DOTS 48
@@ -53,6 +55,9 @@ static void refresh(void) {
  player_aux_fav_refresh(fav,fav_icon);
  device_state_t state;
  device_state_get(&state);
+ bool podcast=!state.live && podcastcache_is_episode(state.current_file);
+ lv_obj_set_hidden(podcast_badge,!podcast);
+ lv_obj_set_width(artist,lv_obj_get_width(screen)-2*ZERO_MARGIN-(podcast?64:0));
  lv_obj_set_style_text_font(time_label,state.live?&font_ui_36_bold:&font_ui_64_bold,0);
  const char *name=state.metadata.title;
  if(!name[0]) {
@@ -146,6 +151,8 @@ void sport_init(gui_config_t *cfg) {
  lv_obj_set_height(title,84); lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
  artist=text(screen,"",24,top+104,w,&font_ui_24,ZERO_GREY);
  lv_obj_set_height(artist,38); lv_label_set_long_mode(artist,LV_LABEL_LONG_DOT);
+ podcast_badge=podcastpage_player_badge_create(screen);
+ lv_obj_align(podcast_badge,LV_ALIGN_TOP_RIGHT,-ZERO_MARGIN,top+99);
  time_label=text(screen,"0:00",24,top+158,288,&font_ui_64_bold,ZERO_WHITE);
  total_label=text(screen,"/ 0:00",cfg->screen_width-170,top+190,146,&font_ui_24,ZERO_GREY);
  lv_obj_set_style_text_align(total_label,LV_TEXT_ALIGN_RIGHT,0);

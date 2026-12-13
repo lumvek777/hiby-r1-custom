@@ -151,7 +151,15 @@ void player_aux_more_event(lv_event_t *e){more_actions++;more_anchor=lv_event_ge
 bool player_aux_podcast_menu_event(lv_event_t *e){(void)e;return false;}
 static bool test_podcast;
 static lv_obj_t *podcast_mode_anchor,*podcast_settings_anchor;
-void podcastpage_player_settings_event(lv_event_t *e){podcast_settings_anchor=lv_event_get_current_target(e);}
+static void podcast_settings_event(lv_event_t *e){podcast_settings_anchor=lv_event_get_current_target(e);}
+lv_obj_t *podcastpage_player_badge_create(lv_obj_t *parent){
+ lv_obj_t *badge=lv_image_create(parent);
+ lv_image_set_src(badge,&icon_podcast_badge);
+ lv_obj_set_clickable(badge,true);
+ lv_obj_set_hidden(badge,true);
+ lv_obj_add_event_cb(badge,podcast_settings_event,LV_EVENT_CLICKED,NULL);
+ return badge;
+}
 bool podcastcache_is_episode(const char *file){return test_podcast && file[0];}
 void podcastpage_playback_menu(lv_obj_t *anchor,bool include_player_actions){
  assert(!include_player_actions);
@@ -257,6 +265,23 @@ static lv_font_t font(int size,bool bold){
  char path[2048];snprintf(path,sizeof(path),"A:assets/fonts/%s.otf",bold?"bold":"default");
  lv_font_t*f=lv_tiny_ttf_create_file(path,size);assert(f);return *f;
 }
+static void check_podcast_badge(lv_obj_t *screen) {
+ lv_obj_t *badge=NULL;
+ for(uint32_t i=0;i<lv_obj_get_child_count(screen);i++) {
+  lv_obj_t *child=lv_obj_get_child(screen,i);
+  if(lv_obj_has_class(child,&lv_image_class) && lv_image_get_src(child)==&icon_podcast_badge) badge=child;
+ }
+ assert(badge && lv_obj_is_hidden(badge));
+ test_podcast=true;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(!lv_obj_is_hidden(badge) && lv_obj_is_clickable(badge));
+ lv_obj_send_event(badge,LV_EVENT_CLICKED,NULL);
+ assert(podcast_settings_anchor==badge);
+ test_podcast=false;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(lv_obj_is_hidden(badge));
+}
+
 static void check_favorite(lv_obj_t *screen) {
  for(uint32_t i=0;i<lv_obj_get_child_count(screen);i++) {
   lv_obj_t *button=lv_obj_get_child(screen,i);
@@ -454,7 +479,7 @@ int main(int argc,char **argv){
  screenshot(music_screen,height==800?"music-large-lvgl":"music-large-720-lvgl");
  large=false;font_ui_24=font(24,false);font_ui_24_bold=font(24,true);font_cb();
  snprintf(state.current_file,sizeof(state.current_file),"/music/Nightcall.flac");snprintf(state.metadata.title,sizeof(state.metadata.title),"Nightcall");snprintf(state.metadata.artist,sizeof(state.metadata.artist),"Kavinsky");state.status=AUDIO_STATUS_PLAYING;state.progress_current_secs=102;state.progress_total_secs=258;
- sport_init(&cfg);sport_open();sports=lv_screen_active();assert(sports!=music_screen);check_favorite(sports);screenshot(sports,height==800?"sport-lvgl":"sport-720-lvgl");
+ sport_init(&cfg);sport_open();sports=lv_screen_active();assert(sports!=music_screen);check_favorite(sports);check_podcast_badge(sports);screenshot(sports,height==800?"sport-lvgl":"sport-720-lvgl");
  lv_obj_t*play=find_button(sports,height-276,110);assert(play);lv_obj_send_event(play,LV_EVENT_CLICKED,NULL);assert(plays==1&&state.status==AUDIO_STATUS_PAUSED);
  lv_obj_t*prev=find_button(sports,height-252,60);assert(prev);lv_obj_send_event(prev,LV_EVENT_CLICKED,NULL);assert(prevs==1);
  lv_obj_t*next=NULL;for(uint32_t i=0;i<lv_obj_get_child_count(sports);i++){lv_obj_t*c=lv_obj_get_child(sports,i);if(lv_obj_has_class(c,&lv_button_class)&&lv_obj_get_y(c)==height-252&&lv_obj_get_x(c)>200)next=c;}
@@ -731,6 +756,7 @@ int main(int argc,char **argv){
   tape_init(&cfg);tape_open();lv_obj_t *tape=lv_screen_active();
   assert(tape!=flow && tape!=sports);
   check_favorite(tape);
+  check_podcast_badge(tape);
   lv_timer_handler();
   screenshot(tape,height==800?"tape-lvgl":"tape-720-lvgl");
   popover_init();

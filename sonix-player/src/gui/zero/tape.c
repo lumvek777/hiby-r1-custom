@@ -17,12 +17,14 @@
 #include "src/gui/shell/popover.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/streaming/podcastpage.h"
 #include "src/gui/zero/flow.h"
 #include "src/gui/zero/sport.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
 #include "src/system/playback/device_state.h"
+#include "src/system/streaming/podcastcache.h"
 
 /* TAPE, the cassette arrangement of the now-playing page.
  *
@@ -49,7 +51,7 @@
 static lv_obj_t *screen, *cassette, *reel_l, *reel_r, *badge, *tape_label;
 static lv_obj_t *title, *artist, *elapsed, *total, *seek, *play_icon;
 static lv_obj_t *prev, *next, *mode, *mode_icon, *more, *more_icon, *fav, *fav_icon;
-static lv_obj_t *live_dot, *live_label;
+static lv_obj_t *live_dot, *live_label, *podcast_badge;
 static lv_obj_t *lyrics_view, *lyrics_body, *lyrics_note;
 static lv_obj_t *tape_dots;
 static lv_obj_t *lyric_rows[TAPE_POOL];
@@ -940,6 +942,7 @@ static void refresh(void) {
 
 	player_aux_refresh(mode, mode_icon, more, more_icon);
 	player_aux_fav_refresh(fav, fav_icon);
+	lv_obj_set_hidden(podcast_badge, state.live || !podcastcache_is_episode(state.current_file));
 
 	// A radio has no next or previous track to skip to, only the station.
 	lv_obj_t *skips[] = {prev, next};
@@ -1062,6 +1065,9 @@ void tape_init(gui_config_t *cfg) {
 	fav = button(screen, cfg->screen_width - cfg->padding - 108, top + 4, 48, 48, ZERO_BLACK);
 	fav_icon = glyph(fav, &icon_star, 192);
 	lv_obj_add_event_cb(fav, player_aux_fav_event, LV_EVENT_CLICKED, fav_icon);
+
+	podcast_badge = podcastpage_player_badge_create(screen);
+	lv_obj_align(podcast_badge, LV_ALIGN_TOP_RIGHT, -cfg->padding - 164, top + 2);
 
     tape_dots = lv_obj_create(screen);
     lv_obj_remove_style_all(tape_dots);
