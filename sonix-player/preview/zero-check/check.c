@@ -2,6 +2,7 @@
 #include "lvgl/lvgl.h"
 #include "src/gui/zero/sport.h"
 #include "src/gui/zero/flow.h"
+#include "src/gui/zero/tape.h"
 #include "src/gui/zero/weather.h"
 #include "src/gui/zero/weather_data.h"
 #include "src/gui/shell/keyboard.h"
@@ -15,6 +16,7 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/tabbar.h"
 #include "src/gui/shell/confirm.h"
+#include "src/gui/shell/popover.h"
 #include "src/gui/wireless/wireless.h"
 #include "src/gui/streaming/streaming.h"
 #include "src/gui/shell/morepage.h"
@@ -41,6 +43,7 @@ static bool large,card=true;
 static int tracks=20;
 static device_state_t state;
 static int plays,nexts,prevs,player_opens,playlist_opens;
+static lv_obj_t *harness_veil;
 static bool test_drag;
 static int mode_actions,more_actions;static lv_obj_t *more_anchor;
 static lv_obj_t *sports;
@@ -128,6 +131,8 @@ void search_open(void){}
 void playlistpage_open(void){playlist_opens++;}
 static int last_medialist=-1;
 void medialist_open(const char*t,library_list_t a,library_filter_t b,const char*c){(void)t;last_medialist=(int)a;(void)b;(void)c;}
+static int library_checks;
+void libraryscan_check_now(void){library_checks++;}
 void coverflow_attach_edge(lv_obj_t*o,gui_config_t*c){(void)o;(void)c;}
 bool coverflow_drag_active(void){return false;}
 bool switcher_back_drag_active(void){return false;}
@@ -143,13 +148,51 @@ void player_sheet_attach_drag(lv_obj_t*o,bool b){(void)o;(void)b;}
 void player_sheet_open(bool b){(void)b;player_opens++;}
 void player_aux_mode_event(lv_event_t *e){(void)e;mode_actions++;}
 void player_aux_more_event(lv_event_t *e){more_actions++;more_anchor=lv_event_get_current_target(e);}
+bool player_aux_podcast_menu_event(lv_event_t *e){(void)e;return false;}
+static bool test_podcast;
+static lv_obj_t *podcast_mode_anchor,*podcast_settings_anchor;
+static void podcast_settings_event(lv_event_t *e){podcast_settings_anchor=lv_event_get_current_target(e);}
+lv_obj_t *podcastpage_player_badge_create(lv_obj_t *parent){
+ lv_obj_t *badge=lv_image_create(parent);
+ lv_image_set_src(badge,&icon_podcast_badge);
+ lv_obj_set_clickable(badge,true);
+ lv_obj_set_hidden(badge,true);
+ lv_obj_add_event_cb(badge,podcast_settings_event,LV_EVENT_CLICKED,NULL);
+ return badge;
+}
+bool podcastcache_is_episode(const char *file){return test_podcast && file[0];}
+void podcastpage_playback_menu(lv_obj_t *anchor,bool include_player_actions){
+ assert(!include_player_actions);
+ podcast_mode_anchor=anchor;
+}
 void player_aux_refresh(lv_obj_t *b,lv_obj_t *i,lv_obj_t *m,lv_obj_t *mi){
  lv_obj_set_hidden(b,state.live);lv_obj_set_hidden(m,state.live);
  lv_image_set_src(i,mode_actions?&icon_shuffle:&icon_repeat_off);
  lv_obj_set_style_image_recolor(i,mode_actions?theme()->accent:theme()->text_secondary,0);
  lv_image_set_src(mi,&icon_ellipsis_vertical);
 }
+static bool test_favorite;
+void player_aux_fav_refresh(lv_obj_t *button, lv_obj_t *icon) {
+ (void)button;
+ lv_image_set_src(icon,test_favorite?&icon_star_filled:&icon_star);
+}
+void player_aux_fav_event(lv_event_t *e) {
+ test_favorite=!test_favorite;
+ player_aux_fav_refresh(lv_event_get_current_target(e),lv_event_get_user_data(e));
+}
 void player_sheet_open_full(bool b){player_sheet_open(b);}
+void player_lyrics_search_online(void){}
+void player_lyrics_offer_download(void){}
+static player_layout_t harness_layout=PLAYER_LAYOUT_STANDARD;
+player_layout_t player_layout_get(void){return harness_layout;}
+void player_layout_set(player_layout_t layout){harness_layout=layout;}
+void switcher_set_player_return(lv_obj_t*o){(void)o;}
+void switcher_set_back_guard(lv_obj_t*o,bool(*h)(void)){(void)o;(void)h;}
+void switcher_set_back_guard_peek(lv_obj_t*o,bool(*p)(void)){(void)o;(void)p;}
+void trackmenu_open_queue(void){}
+void trackmenu_playback_mode(lv_obj_t*o){(void)o;}
+void playlistpage_add_track(const char*p){(void)p;}
+lv_obj_t *details_screen;lv_obj_t *playlistpage_screen;
 void player_sheet_close(bool b){(void)b;}
 bool power_screen_is_on(void){return true;}
 void player_screen_prev(void){prevs++;}
@@ -188,6 +231,23 @@ void device_state_seek(double seconds){state.progress_current_secs=seconds;}
 void device_state_get(device_state_t*out){*out=state;}
 const char *metadata_shown_artist(const song_metadata_t*m){return m->artist;}
 static void flush(lv_display_t*d,const lv_area_t*a,uint8_t*p){(void)a;(void)p;lv_display_flush_ready(d);}
+static lv_point_t touch_point;
+static lv_indev_state_t touch_state;
+static void read_touch(lv_indev_t *indev, lv_indev_data_t *data) {
+ (void)indev;
+ data->point=touch_point;
+ data->state=touch_state;
+}
+static void touch(lv_indev_t *indev,int x,int y,lv_indev_state_t status) {
+ touch_point=(lv_point_t){x,y};
+ touch_state=status;
+ lv_tick_inc(20);
+ lv_indev_read(indev);
+ lv_obj_update_layout(lv_screen_active());
+}
+static void advance_ui(int ms) {
+ for(int t=0;t<ms;t+=20){lv_tick_inc(20);lv_timer_handler();}
+}
 static void screenshot(lv_obj_t *screen,const char*name){
  lv_obj_update_layout(screen);
  lv_draw_buf_t*b=lv_snapshot_take(screen,LV_COLOR_FORMAT_XRGB8888);assert(b);
@@ -204,6 +264,37 @@ static lv_obj_t *find_button(lv_obj_t *root,int y,int minwidth){
 static lv_font_t font(int size,bool bold){
  char path[2048];snprintf(path,sizeof(path),"A:assets/fonts/%s.otf",bold?"bold":"default");
  lv_font_t*f=lv_tiny_ttf_create_file(path,size);assert(f);return *f;
+}
+static void check_podcast_badge(lv_obj_t *screen) {
+ lv_obj_t *badge=NULL;
+ for(uint32_t i=0;i<lv_obj_get_child_count(screen);i++) {
+  lv_obj_t *child=lv_obj_get_child(screen,i);
+  if(lv_obj_has_class(child,&lv_image_class) && lv_image_get_src(child)==&icon_podcast_badge) badge=child;
+ }
+ assert(badge && lv_obj_is_hidden(badge));
+ test_podcast=true;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(!lv_obj_is_hidden(badge) && lv_obj_is_clickable(badge));
+ lv_obj_send_event(badge,LV_EVENT_CLICKED,NULL);
+ assert(podcast_settings_anchor==badge);
+ test_podcast=false;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(lv_obj_is_hidden(badge));
+}
+
+static void check_favorite(lv_obj_t *screen) {
+ for(uint32_t i=0;i<lv_obj_get_child_count(screen);i++) {
+  lv_obj_t *button=lv_obj_get_child(screen,i);
+  if(!lv_obj_has_class(button,&lv_button_class)) continue;
+  lv_obj_t *icon=lv_obj_get_child(button,0);
+  if(!icon || !lv_obj_has_class(icon,&lv_image_class) || lv_image_get_src(icon)!=&icon_star) continue;
+  lv_obj_send_event(button,LV_EVENT_CLICKED,NULL);
+  assert(lv_image_get_src(icon)==&icon_star_filled);
+  lv_obj_send_event(button,LV_EVENT_CLICKED,NULL);
+  assert(lv_image_get_src(icon)==&icon_star);
+  return;
+ }
+ assert(false && "missing favorite button");
 }
 int main(int argc,char **argv){
  setbuf(stdout,NULL);
@@ -388,7 +479,7 @@ int main(int argc,char **argv){
  screenshot(music_screen,height==800?"music-large-lvgl":"music-large-720-lvgl");
  large=false;font_ui_24=font(24,false);font_ui_24_bold=font(24,true);font_cb();
  snprintf(state.current_file,sizeof(state.current_file),"/music/Nightcall.flac");snprintf(state.metadata.title,sizeof(state.metadata.title),"Nightcall");snprintf(state.metadata.artist,sizeof(state.metadata.artist),"Kavinsky");state.status=AUDIO_STATUS_PLAYING;state.progress_current_secs=102;state.progress_total_secs=258;
- sport_init(&cfg);sport_open();sports=lv_screen_active();assert(sports!=music_screen);screenshot(sports,height==800?"sport-lvgl":"sport-720-lvgl");
+ sport_init(&cfg);sport_open();sports=lv_screen_active();assert(sports!=music_screen);check_favorite(sports);check_podcast_badge(sports);screenshot(sports,height==800?"sport-lvgl":"sport-720-lvgl");
  lv_obj_t*play=find_button(sports,height-276,110);assert(play);lv_obj_send_event(play,LV_EVENT_CLICKED,NULL);assert(plays==1&&state.status==AUDIO_STATUS_PAUSED);
  lv_obj_t*prev=find_button(sports,height-252,60);assert(prev);lv_obj_send_event(prev,LV_EVENT_CLICKED,NULL);assert(prevs==1);
  lv_obj_t*next=NULL;for(uint32_t i=0;i<lv_obj_get_child_count(sports);i++){lv_obj_t*c=lv_obj_get_child(sports,i);if(lv_obj_has_class(c,&lv_button_class)&&lv_obj_get_y(c)==height-252&&lv_obj_get_x(c)>200)next=c;}
@@ -460,6 +551,34 @@ int main(int argc,char **argv){
  assert(!lv_obj_is_hidden(lv_obj_get_child(cover_box,0)));
  flow_open();assert(lv_image_get_src(borrowed_image)==&cover_fixture);
  screenshot(flow,height==800?"flow-lvgl":"flow-720-lvgl");
+ check_favorite(flow);
+ // The "..." menu over FLOW, anchored where its ellipsis sits, with the entry
+ // the online lyrics search adds. The labels mirror trackmenu_open()'s ITEMS.
+ {
+  int top_before=lv_obj_get_child_count(lv_layer_top());
+  popover_init();
+  lv_obj_t *menu_anchor=lv_obj_create(flow);
+  lv_obj_remove_style_all(menu_anchor);
+  lv_obj_set_pos(menu_anchor,cfg.screen_width-72,cfg.top_bar_height+cfg.padding+258-24);
+  lv_obj_set_size(menu_anchor,48,48);
+  lv_obj_update_layout(flow);
+  static const popover_item_t flow_menu[]={
+   {"trackmenu_queue",NULL,NULL},{"add_to_playlist",NULL,NULL},
+   {"show_album",NULL,NULL},{"lyrics_search_online",NULL,NULL},
+   {"details",NULL,NULL},{"trackmenu_playback_mode",NULL,NULL},
+   {"settings",NULL,NULL},
+  };
+  popover_show(menu_anchor,flow_menu,7);
+  lv_obj_update_layout(flow);
+  lv_obj_t *veil=lv_obj_get_child(lv_layer_top(),top_before);
+  harness_veil=veil;
+  lv_obj_set_parent(veil,flow);
+  lv_obj_update_layout(veil);
+  screenshot(flow,height==800?"flow-menu-lvgl":"flow-menu-720-lvgl");
+  lv_obj_set_parent(veil,lv_layer_top());
+  popover_close();
+  lv_obj_delete(menu_anchor);
+ }
  lv_obj_t *list=NULL;
  for(uint32_t i=0;i<lv_obj_get_child_count(flow);i++) {
   lv_obj_t *o=lv_obj_get_child(flow,i);
@@ -512,6 +631,19 @@ int main(int argc,char **argv){
  test_lyrics.lines=test_lyric_lines;test_lyrics.count=6;test_lyric_revision++;state.progress_current_secs=102;
  lv_obj_send_event(queue_switch,LV_EVENT_CLICKED,NULL);
  assert(!lv_obj_is_hidden(list) && lv_obj_is_hidden(words_view) && lv_screen_active()==flow);
+ test_podcast=true;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(!strcmp(lv_label_get_text(lyrics_switch),tr("trackmenu_playback_mode")));
+ assert(lv_obj_get_x(lyrics_switch)>=lv_obj_get_x(queue_switch)+lv_obj_get_width(queue_switch));
+ lv_obj_send_event(lyrics_switch,LV_EVENT_CLICKED,NULL);
+ assert(podcast_mode_anchor==lyrics_switch && !lv_obj_is_hidden(list) && lv_obj_is_hidden(words_view));
+ lv_obj_t *microphone=lv_obj_get_child(cover_box,2);
+ assert(lv_image_get_src(microphone)==&icon_podcast_badge && !lv_obj_is_hidden(microphone));
+ lv_obj_send_event(microphone,LV_EVENT_CLICKED,NULL);
+ assert(podcast_settings_anchor==microphone);
+ test_podcast=false;
+ lv_tick_inc(1001);lv_timer_handler();
+ assert(!strcmp(lv_label_get_text(lyrics_switch),tr("trackmenu_lyrics")) && lv_obj_is_hidden(microphone));
  lv_obj_t *flow_row=lv_obj_get_child(canvas,1);
  lv_obj_send_event(flow_row,LV_EVENT_PRESSED,NULL);lv_obj_send_event(flow_row,LV_EVENT_CLICKED,NULL);
  assert(flow_jumps==1 && flow_current==1 && lv_screen_active()==flow);
@@ -599,6 +731,8 @@ int main(int argc,char **argv){
    theme_set_dark(!variant);theme_set_accent(variant?2:0);
    lv_screen_load(english_home);theme_notify_screen_shown(english_home);snprintf(shot,sizeof(shot),"%s-home",prefix);screenshot(english_home,shot);
    sport_open();theme_notify_screen_shown(sports);snprintf(shot,sizeof(shot),"%s-sport",prefix);screenshot(sports,shot);
+   player_layout_set(PLAYER_LAYOUT_TAPE);tape_init(&cfg);tape_open();
+   snprintf(shot,sizeof(shot),"%s-tape",prefix);screenshot(lv_screen_active(),shot);
    flow_open();lv_obj_send_event(queue_switch,LV_EVENT_CLICKED,NULL);theme_notify_screen_shown(flow);
    lv_obj_scroll_to_y(list,0,LV_ANIM_OFF);snprintf(shot,sizeof(shot),"%s-flow",prefix);screenshot(flow,shot);
    lv_obj_send_event(lyrics_switch,LV_EVENT_CLICKED,NULL);
@@ -610,6 +744,164 @@ int main(int argc,char **argv){
   }
   preview_language="Russian";theme_set_dark(true);theme_set_accent(0);
  }
+ // TAPE: the cassette, its menu, the mode chooser and the words overlay.
+ {
+  state.status=AUDIO_STATUS_PLAYING;state.live=false;
+  state.progress_current_secs=134;state.progress_total_secs=328;
+  snprintf(state.current_file,sizeof(state.current_file),"/music/Nightcall.flac");
+  snprintf(state.metadata.title,sizeof(state.metadata.title),"Nightcall");
+  snprintf(state.metadata.artist,sizeof(state.metadata.artist),"Kavinsky");
+  test_lyrics.lines=test_lyric_lines;test_lyrics.count=6;test_lyrics.synced=true;test_lyric_revision++;
+  player_layout_set(PLAYER_LAYOUT_TAPE);
+  tape_init(&cfg);tape_open();lv_obj_t *tape=lv_screen_active();
+  assert(tape!=flow && tape!=sports);
+  check_favorite(tape);
+  check_podcast_badge(tape);
+  lv_timer_handler();
+  screenshot(tape,height==800?"tape-lvgl":"tape-720-lvgl");
+  popover_init();
+  lv_obj_t *tape_more=NULL;
+  for(uint32_t i=0;i<lv_obj_get_child_count(tape);i++){lv_obj_t*o=lv_obj_get_child(tape,i);
+   if(lv_obj_has_class(o,&lv_button_class)&&lv_obj_get_x(o)==(int)cfg.screen_width-72 &&
+      lv_obj_get_y(o)==(int)cfg.screen_height-134)tape_more=o;}
+  assert(tape_more);
+  lv_obj_send_event(tape_more,LV_EVENT_CLICKED,NULL);
+  lv_obj_update_layout(tape);
+  lv_obj_set_parent(harness_veil,tape);
+  lv_obj_update_layout(harness_veil);
+  screenshot(tape,height==800?"tape-menu-lvgl":"tape-menu-720-lvgl");
+  lv_obj_t *menu_card=lv_obj_get_child(harness_veil,0),*mode_row=NULL;
+  for(uint32_t i=0;i<lv_obj_get_child_count(menu_card);i++){
+   lv_obj_t *row=lv_obj_get_child(menu_card,i);
+   lv_obj_t *label=lv_obj_get_child(row,0);
+   if(label && lv_obj_has_class(label,&lv_label_class) &&
+      !strcmp(lv_label_get_text(label),tr("trackmenu_playback_mode"))) mode_row=row;
+  }
+  assert(mode_row);
+  lv_obj_send_event(mode_row,LV_EVENT_CLICKED,NULL);
+  lv_obj_update_layout(tape);
+  screenshot(tape,height==800?"tape-modes-lvgl":"tape-modes-720-lvgl");
+  lv_obj_set_parent(harness_veil,lv_layer_top());
+  popover_close();
+  lv_indev_t *pointer=lv_indev_create();
+  lv_indev_set_type(pointer,LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(pointer,read_touch);
+  lv_indev_set_mode(pointer,LV_INDEV_MODE_EVENT);
+
+  // The full progress bar takes taps. A drag retains the pointer off the bar
+  // and sends the new position only when the finger is released.
+  touch(pointer,132,height-204,LV_INDEV_STATE_PRESSED);
+  touch(pointer,132,height-204,LV_INDEV_STATE_RELEASED);
+  assert(state.progress_current_secs>80 && state.progress_current_secs<84);
+  double before_drag=state.progress_current_secs;
+  touch(pointer,132,height-197,LV_INDEV_STATE_PRESSED);
+  touch(pointer,220,height-228,LV_INDEV_STATE_PRESSED);
+  touch(pointer,348,height-234,LV_INDEV_STATE_PRESSED);
+  assert(state.progress_current_secs==before_drag);
+  touch(pointer,348,height-234,LV_INDEV_STATE_RELEASED);
+  assert(state.progress_current_secs>244 && state.progress_current_secs<248);
+
+  int skip_y=height-110;
+  int previous_count=prevs, next_count=nexts;
+  touch(pointer,132,skip_y,LV_INDEV_STATE_PRESSED);
+  touch(pointer,132,skip_y,LV_INDEV_STATE_RELEASED);
+  touch(pointer,348,skip_y,LV_INDEV_STATE_PRESSED);
+  touch(pointer,348,skip_y,LV_INDEV_STATE_RELEASED);
+  assert(prevs==previous_count+1 && nexts==next_count+1);
+
+  state.status=AUDIO_STATUS_PAUSED;
+  state.progress_current_secs=102;
+  touch(pointer,348,skip_y,LV_INDEV_STATE_PRESSED);
+  advance_ui(1000);
+  assert(state.progress_current_secs==102);
+  touch(pointer,348,skip_y,LV_INDEV_STATE_RELEASED);
+  double after_forward=state.progress_current_secs;
+  assert(after_forward>107 && nexts==next_count+1);
+
+  touch(pointer,132,skip_y,LV_INDEV_STATE_PRESSED);
+  advance_ui(1000);
+  assert(state.progress_current_secs==after_forward);
+  touch(pointer,132,skip_y,LV_INDEV_STATE_RELEASED);
+  assert(state.progress_current_secs<after_forward-5 && prevs==previous_count+1);
+
+  touch(pointer,348,skip_y,LV_INDEV_STATE_PRESSED);
+  advance_ui(700);
+  snprintf(state.current_file,sizeof(state.current_file),"/music/Other.flac");
+  state.progress_current_secs=3;
+  touch(pointer,348,skip_y,LV_INDEV_STATE_RELEASED);
+  assert(state.progress_current_secs==3 && nexts==next_count+1);
+  snprintf(state.current_file,sizeof(state.current_file),"/music/Nightcall.flac");
+  state.status=AUDIO_STATUS_PLAYING;
+
+  state.progress_current_secs=102;
+  tape_lyrics_show();
+  advance_ui(1500);
+  screenshot(tape,height==800?"tape-lyrics-lvgl":"tape-lyrics-720-lvgl");
+
+  // Give the lyrics enough rows to test follow, manual scrolling and swiping.
+  char scroll_text[24][32];
+  lyrics_line_t scroll_lines[24];
+  for(int i=0;i<24;i++){
+   snprintf(scroll_text[i],sizeof(scroll_text[i]),"Test lyric line %d",i);
+   scroll_lines[i]=(lyrics_line_t){i*10000,scroll_text[i]};
+  }
+  test_lyrics.lines=scroll_lines;
+  test_lyrics.count=24;
+  test_lyric_revision++;
+  lv_obj_t *words=NULL;
+  for(uint32_t i=0;i<lv_obj_get_child_count(tape);i++){
+   lv_obj_t *child=lv_obj_get_child(tape,i);
+   if(lv_obj_get_scroll_dir(child)==LV_DIR_VER && lv_obj_get_width(child)==480) words=child;
+  }
+  assert(words && !lv_obj_is_hidden(words));
+  advance_ui(1600);
+  int followed=lv_obj_get_scroll_y(words);
+  assert(followed>300);
+  touch(pointer,220,425,LV_INDEV_STATE_PRESSED);
+  touch(pointer,221,384,LV_INDEV_STATE_PRESSED);
+  touch(pointer,221,330,LV_INDEV_STATE_PRESSED);
+  touch(pointer,222,294,LV_INDEV_STATE_PRESSED);
+  touch(pointer,222,294,LV_INDEV_STATE_RELEASED);
+  advance_ui(1900);
+  int manual=lv_obj_get_scroll_y(words);
+  assert(manual>followed+60 && state.progress_current_secs==102);
+  advance_ui(8000);
+  assert(lv_obj_get_scroll_y(words)==followed);
+
+  touch(pointer,130,300,LV_INDEV_STATE_PRESSED);
+  touch(pointer,185,305,LV_INDEV_STATE_PRESSED);
+  touch(pointer,310,306,LV_INDEV_STATE_PRESSED);
+  touch(pointer,310,306,LV_INDEV_STATE_RELEASED);
+  advance_ui(300);
+  assert(lv_obj_is_hidden(words) && state.progress_current_secs==102);
+
+  touch(pointer,350,283,LV_INDEV_STATE_PRESSED);
+  touch(pointer,290,285,LV_INDEV_STATE_PRESSED);
+  touch(pointer,180,286,LV_INDEV_STATE_PRESSED);
+  touch(pointer,180,286,LV_INDEV_STATE_RELEASED);
+  advance_ui(300);
+  assert(!lv_obj_is_hidden(words) && lv_obj_get_x(words)==0);
+  int lyrics_button_y=cfg.top_bar_height+cfg.padding+28;
+  touch(pointer,100,lyrics_button_y,LV_INDEV_STATE_PRESSED);
+  touch(pointer,100,lyrics_button_y,LV_INDEV_STATE_RELEASED);
+  advance_ui(300);
+  assert(lv_obj_is_hidden(words));
+
+  touch(pointer,350,283,LV_INDEV_STATE_PRESSED);
+  assert(!lv_obj_is_hidden(words) && lv_obj_get_x(words)==480-14);
+  touch(pointer,350,283,LV_INDEV_STATE_RELEASED);
+  advance_ui(300);
+  assert(lv_obj_is_hidden(words));
+
+  touch(pointer,52,lyrics_button_y,LV_INDEV_STATE_PRESSED);
+  touch(pointer,52,lyrics_button_y,LV_INDEV_STATE_RELEASED);
+  advance_ui(300);
+  assert(!lv_obj_is_hidden(words) && lv_obj_get_x(words)==0);
+  lv_indev_delete(pointer);
+  test_lyrics.lines=test_lyric_lines;
+  test_lyrics.count=6;
+  test_lyric_revision++;
+ }
  // Sport remains the same standalone view.
  sport_open();assert(lv_screen_active()==sports);
  lv_screen_load(browser_screen);card=false;lv_screen_load(music_screen);
@@ -618,5 +910,26 @@ int main(int argc,char **argv){
  assert(lv_obj_is_hidden(grid));
  lv_screen_load(browser_screen);tracks=20;lv_screen_load(music_screen);
  assert(!lv_obj_is_hidden(grid));
+ lv_indev_t *pull_pointer=lv_indev_create();
+ lv_indev_set_type(pull_pointer,LV_INDEV_TYPE_POINTER);
+ lv_indev_set_read_cb(pull_pointer,read_touch);
+ lv_indev_set_mode(pull_pointer,LV_INDEV_MODE_EVENT);
+ lv_obj_update_layout(music_screen);
+ lv_area_t grid_bounds;
+ lv_obj_get_coords(grid,&grid_bounds);
+ int pull_x=grid_bounds.x1+30, pull_y=grid_bounds.y1+30;
+ int opens_before=last_medialist;
+ touch(pull_pointer,pull_x,pull_y,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+30,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_RELEASED);
+ assert(library_checks==1 && lv_screen_active()==music_screen && last_medialist==opens_before);
+ advance_ui(300);
+ music_set_pull_to_check(false);
+ touch(pull_pointer,pull_x,pull_y,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_PRESSED);
+ touch(pull_pointer,pull_x,pull_y+height/4+20,LV_INDEV_STATE_RELEASED);
+ assert(library_checks==1);
+ lv_indev_delete(pull_pointer);
  printf("Shared skin/Classic/section grids/dialog/splash/music/Sport checks passed at 480x%d.\n",height);return 0;
 }

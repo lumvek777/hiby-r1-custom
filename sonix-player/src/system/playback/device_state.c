@@ -575,7 +575,8 @@ static void load_and_play_at(const char *filepath, double position) {
 		}
 	}
 
-	if (position <= 0) {
+	// A negative position resumes a podcast. Zero explicitly starts it over.
+	if (position < 0) {
 		position = podcast_resume(current_metadata_file);
 	}
 	if (position > 0) {
@@ -750,7 +751,16 @@ void device_state_restore_list(const char *const *list, int count, int start_ind
 		return;
 	}
 
-	playlist_load_paths(list, count, start_index);
+	// An episode queue keeps its order after reboot even if music is shuffled.
+	bool episode_queue = custom;
+	for (int i = 0; episode_queue && i < count; i++) {
+		episode_queue = list[i] && podcastcache_is_episode(list[i]);
+	}
+	if (episode_queue) {
+		playlist_load_paths_ordered(list, count, start_index);
+	} else {
+		playlist_load_paths(list, count, start_index);
+	}
 	// playlist_load_paths() always marks the queue custom; a queue that was a
 	// folder queue before the reboot has to stay one, or it would never be
 	// refreshed from the disk again.
@@ -891,7 +901,7 @@ void device_state_play_list_ordered_at(const char *const *list, int count, int s
 	started_file[0] = '\0';
 	char path[512];
 	if (playlist_current_path(path, sizeof(path))) {
-		load_and_play_at(path, position);
+		load_and_play_at(path, position > 0 ? position : -1.0);
 	}
 }
 
@@ -1311,6 +1321,14 @@ bool device_state_advance_auto(char *out_path, size_t out_size) {
 		return true;
 	}
 
+	if (podcastcache_is_episode(current_metadata_file) && podcast_playback_mode() == PODCAST_REPEAT_EPISODE) {
+		load_and_play_at(current_metadata_file, 0.0);
+		if (out_path && out_size > 0) {
+			snprintf(out_path, out_size, "%s", current_metadata_file);
+		}
+		return true;
+	}
+
 	char path[512];
 	playlist_resync_to_current();
 
@@ -1362,6 +1380,9 @@ void device_state_read_ahead(double position, double total) {
 	// queue, which record or folder follows (if any) is decided when the track
 	// ends, so there is nothing to read ahead of.
 	if (audiobook_is_playing() && !audiobook_has_next_part()) {
+		return;
+	}
+	if (podcastcache_is_episode(current_metadata_file) && podcast_playback_mode() != PODCAST_PLAY_IN_ORDER) {
 		return;
 	}
 	if (playlist_at_end() && playlist_get_mode() != PLAYBACK_MODE_REPEAT_ONE) {

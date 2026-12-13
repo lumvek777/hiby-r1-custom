@@ -67,9 +67,11 @@ typedef struct {
 	int duration_secs;				 // 0 when unknown
 } podcast_episode_t;
 
-// Whether a key pair is present. Without one the section disables itself and
-// says so.
+// Whether the Podcast Index key pair is present.
 bool podcast_configured(void);
+
+// Public RSS feed IDs can be opened without Podcast Index credentials.
+bool podcast_feed_available(long long feed_id);
 
 // Why the last call failed, already translated for display.
 const char *podcast_last_error(void);
@@ -80,7 +82,8 @@ const char *podcast_last_error(void);
 // worthwhile.
 int podcast_last_raw_count(void);
 
-// Searches podcasts by name. Returns how many it put in `out`, -1 on error.
+// Searches by name using Podcast Index when configured or Apple otherwise.
+// Returns how many it put in `out`, -1 on error.
 // A query that is an address (http://, https://) finds that podcast: the
 // catalogue's when it has it, otherwise the feed read directly
 // (podcastrss.h).
@@ -137,11 +140,13 @@ int podcast_speed_permille(void);
 void podcast_set_speed_permille(int permille);
 double podcast_speed(void);
 
-// Stop at the end of the episode: when this one finishes, the queue stays where
-// it is instead of starting the next. The audiobook's chapter-end switch under
-// another name, and for the same listener -- somebody following one thing at a
-// time, who does not want the next hour starting on its own.
-bool podcast_stop_at_episode_end(void);
-void podcast_set_stop_at_episode_end(bool on);
+typedef enum {
+	PODCAST_PLAY_IN_ORDER,
+	PODCAST_PLAY_ONE,
+	PODCAST_REPEAT_EPISODE,
+} podcast_playback_mode_t;
+
+podcast_playback_mode_t podcast_playback_mode(void);
+void podcast_set_playback_mode(podcast_playback_mode_t mode);
 
 #endif /* PODCAST_H */

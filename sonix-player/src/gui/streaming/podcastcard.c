@@ -35,6 +35,7 @@
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastdl.h"
+#include "src/system/streaming/podcastrss.h"
 #include "src/system/streaming/podcastsubs.h"
 
 #define CARD_MAX_EPISODES 400
@@ -1077,7 +1078,7 @@ static void refresh_hero(page_t *p) {
 		lv_obj_set_hidden(p->hero_author, !open_feed.author[0]);
 	} else {
 		refresh_counts_card(p);
-		bool online = open_show.feed_id > 0 && podcast_configured();
+		bool online = podcast_feed_available(open_show.feed_id);
 		lv_obj_set_hidden(p->online_row, !online);
 	}
 	lv_obj_set_hidden(p->resume_btn, !p->has_resume);
@@ -1773,6 +1774,7 @@ void podcastcard_open_feed(const podcast_feed_t *feed) {
 	if (!feed || feed->id <= 0) {
 		return;
 	}
+	podcastrss_remember(feed->id, feed->url);
 	page_t *p = &feed_page;
 	if (feed->id != open_feed.id || (!feed_loaded && !feed_loading)) {
 		bool same = feed->id == open_feed.id;
@@ -1827,6 +1829,10 @@ static void filter_cb(lv_event_t *e) {
 	if (!p->feed) {
 		titles_start();
 	}
+}
+
+static void playback_mode_row_cb(lv_event_t *e) {
+	podcastpage_playback_menu(lv_event_get_current_target(e), false);
 }
 
 static void corner_cb(lv_event_t *e) {
@@ -2240,6 +2246,9 @@ static void build_page(page_t *p, gui_config_t *cfg) {
 		lv_obj_set_width(p->online_row, width);
 		lv_obj_set_hidden(p->online_row, true);
 	}
+
+	lv_obj_t *playback_row = settingsrow_add(p->page, "trackmenu_playback_mode", NULL, playback_mode_row_cb, NULL);
+	lv_obj_set_width(playback_row, width);
 
 	tabbar_create(&p->filters, p->page);
 	lv_obj_set_width(p->filters.bar, width);

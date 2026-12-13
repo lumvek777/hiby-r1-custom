@@ -11,6 +11,7 @@
 #include "src/gui/shell/icons.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/library/libraryscan.h"
+#include "src/gui/library/music.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/audio/eqpage.h"
@@ -1074,6 +1075,14 @@ static void scan_row_cb(lv_event_t *e) {
 	libraryscan_choose_folders();
 }
 
+// The same check as the pull on the Music page, for whoever looks for it here.
+static void check_now_row_cb(lv_event_t *e) {
+	(void)e;
+	libraryscan_check_now();
+}
+
+static void pull_to_check_cb(lv_event_t *e) { music_set_pull_to_check(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)); }
+
 static void album_chain_cb(lv_event_t *e) {
 	device_state_set_album_chaining(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
@@ -1281,6 +1290,13 @@ static void build_scan_page(gui_config_t *cfg) {
 	settingsrow_title_corner_slots(settingsrow_page_title(scan_screen), cfg, 0);
 
 	settingsrow_action(container, "musicsettings_scan_music_library", scan_row_cb, NULL);
+	option_note(container, "musicsettings_scan_music_library_note");
+	settingsrow_action(container, "musicsettings_check_now", check_now_row_cb, NULL);
+	option_note(container, "libraryscan_check_note");
+	lv_obj_t *pull_switch = NULL;
+	settingsrow_toggle(container, "musicsettings_pull_to_check", &pull_switch, pull_to_check_cb);
+	option_note(container, "musicsettings_pull_to_check_note");
+	lv_obj_set_state(pull_switch, LV_STATE_CHECKED, music_pull_to_check());
 
 	settingsrow_toggle(container, "musicsettings_do_not_ignore_articles", &keep_articles_switch, keep_articles_cb);
 	if (!library_skip_articles()) {
@@ -1443,6 +1459,7 @@ static lv_obj_t *layout_standard_pill;
 static lv_obj_t *layout_alternative_pill;
 static lv_obj_t *layout_studio_pill;
 static lv_obj_t *layout_sport_pill;
+static lv_obj_t *layout_tape_pill;
 
 static void layout_refresh(void) {
 	if (!layout_standard_pill) {
@@ -1453,6 +1470,7 @@ static void layout_refresh(void) {
 	settingsrow_pill_active(layout_alternative_pill, chosen == PLAYER_LAYOUT_ALTERNATIVE);
 	settingsrow_pill_active(layout_studio_pill, chosen == PLAYER_LAYOUT_STUDIO);
 	settingsrow_pill_active(layout_sport_pill, chosen == PLAYER_LAYOUT_SPORT);
+	settingsrow_pill_active(layout_tape_pill, chosen == PLAYER_LAYOUT_TAPE);
 }
 
 static void layout_pick_cb(lv_event_t *e) {
@@ -1575,6 +1593,7 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 		settingsrow_pill_text(layout_pills, "FLOW", PLAYER_LAYOUT_FLOW, layout_pick_cb);
 
 	layout_sport_pill = settingsrow_pill(layout_pills, "zero_sport", PLAYER_LAYOUT_SPORT, layout_pick_cb);
+	layout_tape_pill = settingsrow_pill_text(layout_pills, "TAPE", PLAYER_LAYOUT_TAPE, layout_pick_cb);
 	layout_refresh();
 	theme_register_refresh(layout_refresh);
 

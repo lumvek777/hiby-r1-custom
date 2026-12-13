@@ -1,5 +1,6 @@
 #include "podcast.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -290,6 +291,91 @@ static bool looks_like_address(const char *query) {
 	return strncasecmp(query, "http://", 7) == 0 || strncasecmp(query, "https://", 8) == 0;
 }
 
+// Apple supplies discovery results only. RSS supplies the episodes and
+// uses the same feed IDs as manually entered addresses and OPML imports.
+static int itunes_search(const char *query, podcast_feed_t *out, int max) {
+	char encoded[512];
+	http_url_encode(query, encoded, sizeof(encoded));
+
+	const char *country = config_get("podcast", "itunes_country", "us");
+	if (!country || strlen(country) != 2 || !isalpha((unsigned char)country[0]) ||
+		!isalpha((unsigned char)country[1])) {
+		country = "us";
+	}
+	char url[680];
+	snprintf(url, sizeof(url),
+			 "https://itunes.apple.com/search?media=podcast&entity=podcast&country=%s&limit=%d&term=%s",
+			 country, max > 200 ? 200 : max, encoded);
+
+	char *body = NULL;
+	int status = 0;
+	last_raw_count = 0;
+	if (!http_get_ex(url, NULL, false, &body, NULL, PODCAST_BODY_MAX, PODCAST_TIMEOUT_SECS, &status)) {
+		if (status >= 400) {
+			snprintf(last_error, sizeof(last_error), tr("podcast_directory_status"), status);
+		} else {
+			set_error(tr("podcast_i_cannot_reach_the_podcast_directory"));
+		}
+		free(body);
+		return -1;
+	}
+
+	json_doc_t doc;
+	if (!json_parse(body, &doc)) {
+		set_error(tr("podcast_directory_unparsable"));
+		free(body);
+		return -1;
+	}
+	int items = json_get(&doc, json_root(&doc), "results");
+	if (items < 0 || doc.toks[items].type != JSON_ARRAY) {
+		set_error(tr("podcast_directory_unparsable"));
+		json_free(&doc);
+		free(body);
+		return -1;
+	}
+
+	int count = 0;
+	last_raw_count = json_len(&doc, items);
+	for (int i = 0; i < last_raw_count && count < max; i++) {
+		int item = json_at(&doc, items, i);
+		char feed_url[PODCAST_FEED_URL_MAX + 1];
+		if (!json_obj_str(&doc, item, "feedUrl", feed_url, sizeof(feed_url)) ||
+			strlen(feed_url) >= PODCAST_FEED_URL_MAX || !looks_like_address(feed_url)) {
+			continue;
+		}
+
+		long long id = podcastrss_feed_id(feed_url);
+		int prior = 0;
+		while (prior < count && out[prior].id != id) {
+			prior++;
+		}
+		if (prior < count) {
+			continue;
+		}
+
+		podcast_feed_t *feed = &out[count];
+		memset(feed, 0, sizeof(*feed));
+		json_obj_str(&doc, item, "collectionName", feed->title, sizeof(feed->title));
+		if (!feed->title[0]) {
+			continue;
+		}
+		feed->id = id;
+		memcpy(feed->url, feed_url, strlen(feed_url) + 1);
+		json_obj_str(&doc, item, "artistName", feed->author, sizeof(feed->author));
+		json_obj_str(&doc, item, "artworkUrl100", feed->image, sizeof(feed->image));
+		count++;
+	}
+
+	json_free(&doc);
+	free(body);
+	set_error(NULL);
+	return count;
+}
+
+bool podcast_feed_available(long long feed_id) {
+	return feed_id > 0 && (podcastrss_is_id(feed_id) || podcast_configured());
+}
+
 int podcast_search(const char *query, podcast_feed_t *out, int max) {
 	if (!query || !query[0] || !out || max <= 0) {
 		return -1;
@@ -306,6 +392,9 @@ int podcast_search(const char *query, podcast_feed_t *out, int max) {
 		}
 		podcastsubs_keep_address(out->id, query);
 		return 1;
+	}
+	if (!podcast_configured()) {
+		return itunes_search(query, out, max);
 	}
 	char encoded[512];
 	http_url_encode(query, encoded, sizeof(encoded));
@@ -527,6 +616,19 @@ void podcast_set_speed_permille(int permille) {
 
 double podcast_speed(void) { return (double)podcast_speed_permille() / 1000.0; }
 
-bool podcast_stop_at_episode_end(void) { return config_get_int("podcast", "stop_episode_end", 0) != 0; }
+podcast_playback_mode_t podcast_playback_mode(void) {
+	long mode = config_get_int("podcast", "playback_mode", -1);
+	switch (mode) {
+	case PODCAST_PLAY_IN_ORDER:
+	case PODCAST_PLAY_ONE:
+	case PODCAST_REPEAT_EPISODE:
+		return (podcast_playback_mode_t)mode;
+	default:
+		return config_get_int("podcast", "stop_episode_end", 0) ? PODCAST_PLAY_ONE : PODCAST_PLAY_IN_ORDER;
+	}
+}
 
-void podcast_set_stop_at_episode_end(bool on) { config_set_int("podcast", "stop_episode_end", on ? 1 : 0); }
+void podcast_set_playback_mode(podcast_playback_mode_t mode) {
+	config_set_int("podcast", "playback_mode", mode);
+	config_save();
+}

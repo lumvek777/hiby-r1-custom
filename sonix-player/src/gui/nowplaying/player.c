@@ -1,5 +1,6 @@
 #include "src/gui/zero/flow.h"
 #include "src/gui/zero/sport.h"
+#include "src/gui/zero/tape.h"
 #include "player.h"
 #include "src/gui/zero/widgets.h"
 #include "src/gui/zero/design.h"
@@ -48,6 +49,8 @@
 #include "src/system/library/lyrics.h"
 #include "src/system/device/led.h"
 #include "src/system/playback/playlist.h"
+#include "src/gui/streaming/podcastpage.h"
+#include "src/system/decode/growfile.h"
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
@@ -206,7 +209,7 @@ static bool lyrics_look_on;
 static lv_obj_t *prev_btn_obj;
 static lv_obj_t *next_btn_obj;
 static lv_obj_t *more_btn_obj;
-static lv_obj_t *more_btn_icon; // ellipsis on a track, chapters on a book
+static lv_obj_t *more_btn_icon;
 static lv_obj_t *repeat_btn_obj;
 static lv_obj_t *speed_btn_obj;	 // stands in the repeat button's place on a book
 static lv_obj_t *speed_btn_icon;
@@ -548,14 +551,6 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 									: forward == AUDIOBOOK_SKIP_LONG ? &icon_next_30
 																	 : &icon_next_10);
 	}
-	// A book has a menu of its own behind the usual glyph: chapters,
-	// bookmarks, summary. On a podcast the same button goes straight to the
-	// episodes, the only thing wanted from it, rather than to a menu whose one
-	// useful entry would always be picked.
-	if (more_btn_icon) {
-		lv_image_set_src(more_btn_icon, podcast && !book ? &icon_podcast_episodes : &icon_ellipsis_vertical);
-	}
-
 	// The star and the repeat mode are about the music library and its queue.
 	// On a book they are not merely useless: starring would write a row into
 	// the music favourites for a file the music library does not index, and
@@ -564,9 +559,8 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 	//
 	// On a podcast the star stays but means something else: it follows the
 	// podcast, putting it under the subscribed feeds -- the same promise the
-	// star makes everywhere, "find this again without searching". Repeat still
-	// goes: a queue of episodes is not an album, and looping the last twenty
-	// instalments is nothing anybody asks for.
+	// star makes everywhere, "find this again without searching". Podcast
+	// playback modes are offered in the episode menu.
 	if (fav_btn_obj) {
 		if (book) {
 			lv_obj_set_hidden(fav_btn_obj, true);
@@ -1221,19 +1215,11 @@ static void paint_alt_tint(void) {
 // leaves the player dressed as the wrong thing.
 //
 // Everything that is not a file on the card is somebody else's audio passing
-// through: the radio has no length, Qobuz, Tidal, a podcast and a phone pushing
-// over DLNA all play out of a cache folder that is emptied behind them, and
-// AirPlay does not go through the decoder at all -- during an AirPlay session
-// `current_file` still names whatever local track was loaded last, so it has to
-// be asked separately rather than inferred from the path.
-//
-// An audiobook is the one exception that IS a file on the card. It is left out
-// anyway: the page is already dressed as a book -- chapters instead of a queue,
-// skips instead of tracks, no star -- and none of what the alternative
-// arrangement adds means anything to one. A shape drawn across nine hours of
-// speech is a flat stripe, and the nine hours would have to be decoded to find
-// that out.
-static bool playing_local_file(const device_state_t *state) {
+// through: the radio has no length, Qobuz and Tidal play from temporary caches,
+// and an AirPlay session can still name the last local track on the device.
+// Podcasts can use Waveform from their downloaded audio. Lyrics remain a
+// separate feature for tracks in the music library.
+static bool file_layout_available(const device_state_t *state) {
 	if (state->live || !state->current_file[0] || audiobook_is_playing()) {
 		return false;
 	}
@@ -1243,8 +1229,11 @@ static bool playing_local_file(const device_state_t *state) {
 		return false;
 	}
 	const char *f = state->current_file;
-	return !qobuzcache_owns(f) && !tidalcache_owns(f) && !podcastcache_is_episode(f) && !dlna_owns_path(f) &&
-		   !dlna_owns_playback();
+	return !qobuzcache_owns(f) && !tidalcache_owns(f) && !dlna_owns_path(f) && !dlna_owns_playback();
+}
+
+static bool playing_local_file(const device_state_t *state) {
+	return file_layout_available(state) && !podcastcache_is_episode(state->current_file);
 }
 
 // Puts the progress slider over the waveform, or back where it belongs.
@@ -2064,10 +2053,11 @@ static void lyrics_fetched(void *user) {
 	switch (job->result) {
 	case LRCLIB_OK: {
 		// The list is for the track it was asked about, over the player it was
-		// asked from; with either gone it is no longer wanted.
+		// asked from; with either gone it is no longer wanted. FLOW asks from a
+		// screen of its own, so its page counts as the player here.
 		device_state_t state;
 		device_state_get(&state);
-		if (sheet_open && strcmp(state.current_file, job->path) == 0) {
+		if ((sheet_open || flow_is_visible() || tape_is_visible()) && strcmp(state.current_file, job->path) == 0) {
 			lyricsearch_open(job->path, job->records, job->count);
 			job->records = NULL;
 		}
@@ -2101,6 +2091,7 @@ static void *lyrics_fetch_worker(void *arg) {
 }
 
 static void lyrics_search_run(void);
+static void lyrics_offer_download(void);
 
 // ---------------------------------------------------------------------------
 // Wi-Fi switched on for a search
@@ -2190,6 +2181,25 @@ static void lyrics_search_start(void) {
 		return;
 	}
 	lyrics_search_run();
+}
+
+// The question the player asks before looking a track up: "Download the
+// lyrics?". Exposed for the other full-screen views, which reach the same
+// point by a swipe over their own artwork.
+void player_lyrics_offer_download(void) {
+	lyrics_offer_download();
+}
+
+// The context menu's "Search lyrics online": the search above, reached from a
+// menu instead of a swipe. From FLOW the words tab comes up first, so the track
+// the menu belonged to shows the lyrics that come back.
+void player_lyrics_search_online(void) {
+	if (flow_is_visible()) {
+		flow_lyrics_show();
+	} else if (tape_is_visible()) {
+		tape_lyrics_show();
+	}
+	lyrics_search_start();
 }
 
 static void lyrics_search_run(void) {
@@ -3048,10 +3058,10 @@ static void apply_layout(void) {
 static void update_layout(const device_state_t *state) {
 	// Studio only wants a picture and a name, and takes whatever is playing:
 	// a file, a cached Qobuz or Tidal track, a podcast, a book, a station.
-	bool local = playing_local_file(state);
-	bool lyrics = lyrics_wanted && local;
+	bool file_available = file_layout_available(state);
+	bool lyrics = lyrics_wanted && file_available && !podcastcache_is_episode(state->current_file);
 	bool studio = false; // layout value 2 now opens FLOW; the hidden sheet keeps its standard controls.
-	bool wave = layout_choice == PLAYER_LAYOUT_ALTERNATIVE && local;
+	bool wave = layout_choice == PLAYER_LAYOUT_ALTERNATIVE && file_available;
 	bool alt = wave;
 
 	if (studio == layout_studio_now && alt == layout_alt_now && wave == layout_wave_now && lyrics == lyrics_allowed &&
@@ -3232,7 +3242,7 @@ static void wave_refresh(const char *path, double position) {
 	int had = wave_ready;
 	uint8_t before[WAVEFORM_BARS];
 	memcpy(before, wave_bars, sizeof(before));
-	if (path && path[0]) {
+	if (path && path[0] && !growfile_is_growing(path)) {
 		wave_ready = waveform_get(path, wave_bars);
 	} else {
 		wave_ready = 0;
@@ -4137,7 +4147,7 @@ static void handle_track_finished(void) {
 	// for, which is what makes this the cheaper half of the audiobook's version.
 	char path[512];
 	audio_get_current_file(path, sizeof(path));
-	if (podcast_stop_at_episode_end() && podcastcache_is_episode(path)) {
+	if (podcastcache_is_episode(path) && podcast_playback_mode() == PODCAST_PLAY_ONE) {
 		fprintf(stderr, "player: end of the episode; not starting the next\n");
 		refresh_now_playing();
 		return;
@@ -4497,8 +4507,15 @@ static void book_summary_action(void *user) {
 	audiobookextras_open_current_summary();
 }
 
-// The overflow button: the book's menu on a book, the episode queue on a
-// podcast, the track menu on anything else.
+bool player_aux_podcast_menu_event(lv_event_t *e) {
+	if (!podcast_mode || audiobook_mode) {
+		return false;
+	}
+	podcastpage_playback_menu(lv_event_get_current_target(e), true);
+	return true;
+}
+
+// The overflow button offers the actions for the current type of audio.
 static void more_btn_event_cb(lv_event_t *e) {
 	if (audiobook_mode) {
 		static const popover_item_t BOOK_ITEMS[] = {
@@ -4510,10 +4527,7 @@ static void more_btn_event_cb(lv_event_t *e) {
 		popover_show(lv_event_get_current_target(e), BOOK_ITEMS, (int)(sizeof(BOOK_ITEMS) / sizeof(BOOK_ITEMS[0])));
 		return;
 	}
-	// A podcast has no chapters: it has episodes, and the episodes are already
-	// the queue. The button goes straight there.
-	if (podcast_mode) {
-		trackmenu_open_queue();
+	if (player_aux_podcast_menu_event(e)) {
 		return;
 	}
 	trackmenu_open(lv_event_get_current_target(e));
@@ -4537,34 +4551,51 @@ void player_aux_mode_event(lv_event_t *e) {
 void player_aux_more_event(lv_event_t *e) {
  if (!switcher_back_drag_active()) more_btn_event_cb(e);
 }
-void player_aux_refresh(lv_obj_t *mode_button,lv_obj_t *mode_icon,
-                        lv_obj_t *more_button,lv_obj_t *more_icon) {
- bool spoken=audiobook_mode || podcast_mode;
- lv_obj_t *source=spoken ? speed_btn_obj : repeat_btn_obj;
- lv_obj_t *source_icon=spoken ? speed_btn_icon : repeat_btn_icon;
- lv_obj_set_hidden(mode_button,!source || lv_obj_is_hidden(source));
- lv_obj_set_hidden(more_button,!more_btn_obj || lv_obj_is_hidden(more_btn_obj));
- if(source) {
-  if(lv_obj_has_state(source,LV_STATE_DISABLED))lv_obj_add_state(mode_button,LV_STATE_DISABLED);
-  else lv_obj_remove_state(mode_button,LV_STATE_DISABLED);
- }
- if(more_btn_obj) {
-  if(lv_obj_has_state(more_btn_obj,LV_STATE_DISABLED))lv_obj_add_state(more_button,LV_STATE_DISABLED);
-  else lv_obj_remove_state(more_button,LV_STATE_DISABLED);
- }
- lv_obj_t *destinations[]={mode_icon,more_icon};
- lv_obj_t *sources[]={source_icon,more_btn_icon};
- for(size_t i=0;i<2;i++) {
-  if(!sources[i])continue;
-  const void *image=lv_image_get_src(sources[i]);
-  if(lv_image_get_src(destinations[i])!=image)lv_image_set_src(destinations[i],image);
-  lv_color_t color=lv_obj_get_style_image_recolor(sources[i],0);
-  if(!lv_color_eq(lv_obj_get_style_image_recolor(destinations[i],0),color))
-   lv_obj_set_style_image_recolor(destinations[i],color,0);
-  lv_opa_t opacity=lv_obj_get_style_image_recolor_opa(sources[i],0);
-  if(lv_obj_get_style_image_recolor_opa(destinations[i],0)!=opacity)
-   lv_obj_set_style_image_recolor_opa(destinations[i],opacity,0);
- }
+static void player_aux_copy_control(lv_obj_t *button, lv_obj_t *icon,
+									lv_obj_t *source, lv_obj_t *source_icon) {
+	lv_obj_set_hidden(button, !source || lv_obj_is_hidden(source));
+	if (source) {
+		if (lv_obj_has_state(source, LV_STATE_DISABLED)) {
+			lv_obj_add_state(button, LV_STATE_DISABLED);
+		} else {
+			lv_obj_remove_state(button, LV_STATE_DISABLED);
+		}
+	}
+	if (!source_icon) {
+		return;
+	}
+	const void *image = lv_image_get_src(source_icon);
+	if (lv_image_get_src(icon) != image) {
+		lv_image_set_src(icon, image);
+	}
+	lv_color_t color = lv_obj_get_style_image_recolor(source_icon, 0);
+	if (!lv_color_eq(lv_obj_get_style_image_recolor(icon, 0), color)) {
+		lv_obj_set_style_image_recolor(icon, color, 0);
+	}
+	lv_opa_t opacity = lv_obj_get_style_image_recolor_opa(source_icon, 0);
+	if (lv_obj_get_style_image_recolor_opa(icon, 0) != opacity) {
+		lv_obj_set_style_image_recolor_opa(icon, opacity, 0);
+	}
+}
+
+void player_aux_refresh(lv_obj_t *mode_button, lv_obj_t *mode_icon,
+						lv_obj_t *more_button, lv_obj_t *more_icon) {
+	bool spoken = audiobook_mode || podcast_mode;
+	player_aux_copy_control(mode_button, mode_icon, spoken ? speed_btn_obj : repeat_btn_obj,
+							spoken ? speed_btn_icon : repeat_btn_icon);
+	player_aux_copy_control(more_button, more_icon, more_btn_obj, more_btn_icon);
+}
+
+void player_aux_fav_refresh(lv_obj_t *button, lv_obj_t *icon) {
+	player_aux_copy_control(button, icon, fav_btn_obj, fav_btn_icon);
+}
+
+void player_aux_fav_event(lv_event_t *e) {
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	fav_btn_event_cb(e);
+	player_aux_fav_refresh(lv_event_get_current_target(e), lv_event_get_user_data(e));
 }
 
 static void progress_slider_event_cb(lv_event_t *e) {
@@ -4902,6 +4933,11 @@ void player_set_statusbar_always(bool on) {
 
 void player_sheet_open(bool animate) {
  if(layout_choice==PLAYER_LAYOUT_FLOW && !btreceiver_is_active()){player_sheet_close(false);flow_open();return;}
+ if (layout_choice == PLAYER_LAYOUT_TAPE && !btreceiver_is_active()) {
+  player_sheet_close(false);
+  tape_open();
+  return;
+ }
 	if (layout_choice == PLAYER_LAYOUT_SPORT && !btreceiver_is_active()) {
 		player_sheet_close(false);
 		sport_open();
@@ -5030,7 +5066,8 @@ static void sheet_drag_cb(lv_event_t *e) {
 
 		drag_committed = false;
 
-		if (opening && layout_choice != PLAYER_LAYOUT_SPORT && layout_choice != PLAYER_LAYOUT_FLOW) {
+		if (opening && layout_choice != PLAYER_LAYOUT_SPORT && layout_choice != PLAYER_LAYOUT_FLOW &&
+			layout_choice != PLAYER_LAYOUT_TAPE) {
 			// It has to be on screen to be dragged, even if only by a pixel.
 			lv_obj_set_hidden(player_screen, false);
 			lv_obj_move_background(player_screen);
@@ -5068,7 +5105,7 @@ static void sheet_drag_cb(lv_event_t *e) {
 			drag_committed = true;
 		}
 
-		if (!opening || (layout_choice != PLAYER_LAYOUT_SPORT && layout_choice != PLAYER_LAYOUT_FLOW))
+		if (!opening || (layout_choice != PLAYER_LAYOUT_SPORT && layout_choice != PLAYER_LAYOUT_FLOW && layout_choice != PLAYER_LAYOUT_TAPE))
 			sheet_move_to(drag_origin_x + dx, false);
 		return;
 	}
@@ -5169,6 +5206,7 @@ void player_sheet_attach_drag(lv_obj_t *obj, bool opening) {
 void player_init(gui_config_t *cfg) {
 	sport_init(cfg);
  flow_init(cfg);
+	tape_init(cfg);
 	// The artwork decodes on the shared worker; make sure it exists before
 	// the first track can be started. Safe to call more than once.
 	coverloader_start();
@@ -5583,10 +5621,8 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_hidden(tidal_badge, true);
 
 	// And the third, same corner and same size as the other two.
-	podcast_badge = lv_image_create(cover_panel);
-	lv_image_set_src(podcast_badge, &icon_podcast_badge);
+	podcast_badge = podcastpage_player_badge_create(cover_panel);
 	lv_obj_align(podcast_badge, LV_ALIGN_TOP_RIGHT, -BADGE_INSET, badge_top());
-	lv_obj_set_hidden(podcast_badge, true);
 
 	// Shown while there is no artwork for the current track.
 	cover_placeholder_icon = lv_image_create(cover_panel);
@@ -5784,8 +5820,9 @@ void player_init(gui_config_t *cfg) {
 	int saved = (int)config_get_int("screen", "player_layout_alt", 0);
 	layout_choice = (saved == (int)PLAYER_LAYOUT_ALTERNATIVE)	? PLAYER_LAYOUT_ALTERNATIVE
 					: (saved == (int)PLAYER_LAYOUT_SPORT) ? PLAYER_LAYOUT_SPORT
-					: (saved == (int)PLAYER_LAYOUT_STUDIO)		? PLAYER_LAYOUT_STUDIO
-																: PLAYER_LAYOUT_STANDARD;
+					: (saved == (int)PLAYER_LAYOUT_STUDIO) ? PLAYER_LAYOUT_STUDIO
+					: (saved == (int)PLAYER_LAYOUT_TAPE)	? PLAYER_LAYOUT_TAPE
+															: PLAYER_LAYOUT_STANDARD;
 	cover_accent = config_get_bool("screen", "cover_accent", false);
 	layout_alt_now = false; // apply_layout() below puts the standard one up first
 	layout_studio_now = false;
