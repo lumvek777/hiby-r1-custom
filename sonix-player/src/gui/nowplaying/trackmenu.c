@@ -1696,9 +1696,7 @@ static void open_queue_cb(void *user) {
 	trackmenu_open_queue();
 }
 
-// The same page without going through the menu: the player calls this when a
-// podcast is playing, where the overflow button becomes the episodes button --
-// and a podcast's episodes are exactly the queue.
+// Also used by the podcast player menu.
 void trackmenu_open_queue(void) {
 	player_sheet_close(false);
 	switch_screen(queue_screen);
@@ -1714,6 +1712,12 @@ static void playback_mode_pick_cb(void *user) {
 	if (chosen == (int)player_layout_get()) {
 		return;
 	}
+	// The settings page may have been opened over a full-screen layout or the
+	// player sheet. Return to its opener first so the chooser replaces that view.
+	if (lv_screen_active() == podcastpage_settings_screen()) {
+		back_btn_cb(NULL);
+	}
+
 	// A full-screen view is replaced, not stacked: leaving the old one first
 	// keeps Back from returning to the view that was just left, which used to
 	// look like the mode had changed back on its own.

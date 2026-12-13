@@ -50,6 +50,7 @@
 #include "src/system/device/led.h"
 #include "src/system/playback/playlist.h"
 #include "src/gui/streaming/podcastpage.h"
+#include "src/system/decode/growfile.h"
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
@@ -1214,19 +1215,11 @@ static void paint_alt_tint(void) {
 // leaves the player dressed as the wrong thing.
 //
 // Everything that is not a file on the card is somebody else's audio passing
-// through: the radio has no length, Qobuz, Tidal, a podcast and a phone pushing
-// over DLNA all play out of a cache folder that is emptied behind them, and
-// AirPlay does not go through the decoder at all -- during an AirPlay session
-// `current_file` still names whatever local track was loaded last, so it has to
-// be asked separately rather than inferred from the path.
-//
-// An audiobook is the one exception that IS a file on the card. It is left out
-// anyway: the page is already dressed as a book -- chapters instead of a queue,
-// skips instead of tracks, no star -- and none of what the alternative
-// arrangement adds means anything to one. A shape drawn across nine hours of
-// speech is a flat stripe, and the nine hours would have to be decoded to find
-// that out.
-static bool playing_local_file(const device_state_t *state) {
+// through: the radio has no length, Qobuz and Tidal play from temporary caches,
+// and an AirPlay session can still name the last local track on the device.
+// Podcasts can use Waveform from their downloaded audio. Lyrics remain a
+// separate feature for tracks in the music library.
+static bool file_layout_available(const device_state_t *state) {
 	if (state->live || !state->current_file[0] || audiobook_is_playing()) {
 		return false;
 	}
@@ -1236,8 +1229,11 @@ static bool playing_local_file(const device_state_t *state) {
 		return false;
 	}
 	const char *f = state->current_file;
-	return !qobuzcache_owns(f) && !tidalcache_owns(f) && !podcastcache_is_episode(f) && !dlna_owns_path(f) &&
-		   !dlna_owns_playback();
+	return !qobuzcache_owns(f) && !tidalcache_owns(f) && !dlna_owns_path(f) && !dlna_owns_playback();
+}
+
+static bool playing_local_file(const device_state_t *state) {
+	return file_layout_available(state) && !podcastcache_is_episode(state->current_file);
 }
 
 // Puts the progress slider over the waveform, or back where it belongs.
@@ -3062,10 +3058,10 @@ static void apply_layout(void) {
 static void update_layout(const device_state_t *state) {
 	// Studio only wants a picture and a name, and takes whatever is playing:
 	// a file, a cached Qobuz or Tidal track, a podcast, a book, a station.
-	bool local = playing_local_file(state);
-	bool lyrics = lyrics_wanted && local;
+	bool file_available = file_layout_available(state);
+	bool lyrics = lyrics_wanted && file_available && !podcastcache_is_episode(state->current_file);
 	bool studio = false; // layout value 2 now opens FLOW; the hidden sheet keeps its standard controls.
-	bool wave = layout_choice == PLAYER_LAYOUT_ALTERNATIVE && local;
+	bool wave = layout_choice == PLAYER_LAYOUT_ALTERNATIVE && file_available;
 	bool alt = wave;
 
 	if (studio == layout_studio_now && alt == layout_alt_now && wave == layout_wave_now && lyrics == lyrics_allowed &&
@@ -3246,7 +3242,7 @@ static void wave_refresh(const char *path, double position) {
 	int had = wave_ready;
 	uint8_t before[WAVEFORM_BARS];
 	memcpy(before, wave_bars, sizeof(before));
-	if (path && path[0]) {
+	if (path && path[0] && !growfile_is_growing(path)) {
 		wave_ready = waveform_get(path, wave_bars);
 	} else {
 		wave_ready = 0;

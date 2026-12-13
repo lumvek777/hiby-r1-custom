@@ -3781,12 +3781,17 @@ static void sleep_wheel_cb(lv_event_t *e) {
 	sleeptimer_set_minutes(SLEEPTIMER_PODCAST, settingsrow_duration_minutes(&sleep_row));
 }
 
+static void podcast_player_layout_row_cb(lv_event_t *e) {
+	trackmenu_playback_mode(lv_event_get_current_target(e));
+}
+
 static void build_settings_page(gui_config_t *cfg) {
 	build_controls_page(cfg);
 
 	settings_screen = lv_obj_create(NULL);
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "podcast_settings");
 
+	settingsrow_add(container, "musicsettings_player_layout", NULL, podcast_player_layout_row_cb, NULL);
 	settingsrow_add(container, "change_controls", NULL, switch_screen_cb, controls_screen);
 	lv_obj_t *pills = NULL;
 	settingsrow_pills(container, "trackmenu_playback_mode", &pills);
@@ -3863,17 +3868,22 @@ lv_obj_t *podcastpage_player_badge_create(lv_obj_t *parent) {
 	return badge;
 }
 
+static void podcast_player_layout_action(void *user) {
+	trackmenu_playback_mode(user);
+}
+
 void podcastpage_playback_menu(lv_obj_t *anchor, bool include_player_actions) {
 	popover_item_t items[] = {
 		{"podcast_play_in_order", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_PLAY_IN_ORDER},
 		{"podcast_play_one", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_PLAY_ONE},
 		{"podcast_repeat_episode", podcast_mode_pick_action, (void *)(intptr_t)PODCAST_REPEAT_EPISODE},
+		{"musicsettings_player_layout", podcast_player_layout_action, anchor},
 		{"trackmenu_queue", podcast_queue_action, NULL},
 		{"podcast_settings", podcast_player_settings_action, NULL},
 	};
 	items[podcast_playback_mode()].checked = true;
 	int count = (int)(sizeof(items) / sizeof(items[0]));
-	popover_show(anchor, items, include_player_actions ? count : count - 2);
+	popover_show(anchor, items, include_player_actions ? count : PODCAST_REPEAT_EPISODE + 1);
 }
 
 lv_obj_t *podcastpage_settings_screen(void) { return settings_screen; }
